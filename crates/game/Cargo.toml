@@ -1,0 +1,43 @@
+[package]
+name = "d1-game"
+description = "The game executable"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+d1-assets.workspace = true
+d1-audio.workspace = true
+d1-core.workspace = true
+d1-formats.workspace = true
+d1-net.workspace = true
+d1-render.workspace = true
+d1-ui.workspace = true
+gilrs = "0.11"
+log.workspace = true
+ron = "0.12.3"
+serde = { version = "1.0.230", features = ["derive"] }
+winit = "0.30.13"
+
+[dev-dependencies]
+d1-mpq.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinHttp",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[[bin]]
+name = "emberfall"
+path = "src/main.rs"

@@ -1,0 +1,16 @@
+[package]
+name = "d1-mpq-tool"
+description = "Command-line tool to inspect, list and extract MPQ archives"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+d1-mpq.workspace = true
+
+[[bin]]
+name = "mpq-tool"
+path = "src/main.rs"

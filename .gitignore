@@ -1,0 +1,17 @@
+# Build output
+/target/
+# The built game, copied here to start it by a double click
+/Emberfall.exe
+
+# Original game data and reference code: never commit or redistribute
+/assets/
+/reference/
+/extracted/
+*.[mM][pP][qQ]
+
+# Editor / OS clutter
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store

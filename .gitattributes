@@ -1,0 +1,2 @@
+# Keep LF line endings everywhere (matches rustfmt and the Linux CI runners)
+* text=auto eol=lf

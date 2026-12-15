@@ -1,0 +1,16 @@
+[package]
+name = "d1-ui"
+description = "Menus, HUD, inventory and other panels"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+d1-assets.workspace = true
+d1-core.workspace = true
+d1-formats.workspace = true
+d1-render.workspace = true
+log.workspace = true

@@ -1,0 +1,4 @@
+# Build the C runtime into the programs, so that Emberfall.exe is a single file that
+# runs on any Windows PC.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

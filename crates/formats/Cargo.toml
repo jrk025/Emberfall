@@ -1,0 +1,12 @@
+[package]
+name = "d1-formats"
+description = "Decoders for Diablo 1 asset formats (PAL, CEL, CL2, TRN, TIL, MIN, SOL, DUN, WAV)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+d1-mpq.workspace = true

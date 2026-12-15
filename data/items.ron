@@ -1,0 +1,764 @@
+#![enable(implicit_some)]
+// Diablo's items. Values are the original game's data (see
+// docs/mechanics/items.md for what they mean); the format is ours. Read by
+// crates/core/src/item_data.rs.
+//
+// `hellfire: true` is only in Hellfire (docs/mechanics/hellfire.md). The base
+// items stand in the original's order: a saved game gives their numbers.
+//
+// Some base items appear more than once under the same name; the copies
+// get _2, _3 at the end of their id. Where the first one never drops, it is
+// the one the game hands out itself (starting gear, shop basics, the potions
+// lying on each level) and the copy is the one that drops at random.
+(
+    // Floor animations: items\<file>.cel, 96 pixels wide.
+    drop_animations: [
+        (file: "armor2", frames: 15),
+        (file: "axe", frames: 13),
+        (file: "fbttle", frames: 16),
+        (file: "bow", frames: 13),
+        (file: "goldflip", frames: 10),
+        (file: "helmut", frames: 13),
+        (file: "mace", frames: 13),
+        (file: "shield", frames: 13),
+        (file: "swrdflip", frames: 13),
+        (file: "rock", frames: 10),
+        (file: "cleaver", frames: 13),
+        (file: "staff", frames: 13),
+        (file: "ring", frames: 13),
+        (file: "crownf", frames: 13),
+        (file: "larmor", frames: 13),
+        (file: "wshield", frames: 13),
+        (file: "scroll", frames: 13),
+        (file: "fplatear", frames: 13),
+        (file: "fbook", frames: 13),
+        (file: "food", frames: 1),
+        (file: "fbttlebb", frames: 16),
+        (file: "fbttledy", frames: 16),
+        (file: "fbttleor", frames: 16),
+        (file: "fbttlebr", frames: 16),
+        (file: "fbttlebl", frames: 16),
+        (file: "fbttleby", frames: 16),
+        (file: "fbttlewh", frames: 16),
+        (file: "fbttledb", frames: 16),
+        (file: "fear", frames: 13),
+        (file: "fbrain", frames: 12),
+        (file: "fmush", frames: 12),
+        (file: "innsign", frames: 13),
+        (file: "bldstn", frames: 13),
+        (file: "fanvil", frames: 13),
+        (file: "flazstaf", frames: 8),
+        // Hellfire's own.
+        (file: "bombs1", frames: 10, hellfire: true),
+        (file: "halfps1", frames: 16, hellfire: true),
+        (file: "wholeps1", frames: 16, hellfire: true),
+        (file: "runes1", frames: 10, hellfire: true),
+        (file: "teddys1", frames: 10, hellfire: true),
+        (file: "cows1", frames: 15, hellfire: true),
+        (file: "donkys1", frames: 15, hellfire: true),
+        (file: "mooses1", frames: 15, hellfire: true),
+    ],
+    // Item pictures (data\inv\objcurs.cel frame = number + 11): width
+    // and height in inventory cells, and the floor animation.
+    graphics: [
+        (1, 1, "fbttlebb"), // 0
+        (1, 1, "scroll"), // 1
+        (1, 1, "scroll"), // 2
+        (1, 1, "scroll"), // 3
+        (1, 1, "goldflip"), // 4
+        (1, 1, "goldflip"), // 5
+        (1, 1, "goldflip"), // 6
+        (1, 1, "ring"), // 7
+        (1, 1, "ring"), // 8
+        (1, 1, "ring"), // 9
+        (1, 1, "ring"), // 10
+        (1, 1, "ring"), // 11
+        (1, 1, "ring"), // 12
+        (1, 1, "ring"), // 13
+        (1, 1, "ring"), // 14
+        (1, 1, "fbttledy"), // 15
+        (1, 1, "fbttledy"), // 16
+        (1, 1, "fbttleby"), // 17
+        (1, 1, "ring"), // 18
+        (1, 1, "fear"), // 19
+        (1, 1, "fear"), // 20
+        (1, 1, "fear"), // 21
+        (1, 1, None), // 22
+        (1, 1, None), // 23
+        (1, 1, None), // 24
+        (1, 1, "bldstn"), // 25
+        (1, 1, None), // 26
+        (1, 1, None), // 27
+        (1, 1, None), // 28
+        (1, 1, "fbttlebl"), // 29
+        (1, 1, "fbttlebl"), // 30
+        (1, 1, "fbttlewh"), // 31
+        (1, 1, "fbttle"), // 32
+        (1, 1, "fbttleby"), // 33
+        (1, 1, "fbttleor"), // 34
+        (1, 1, "fbttlebr"), // 35
+        (1, 1, "fbttlebl"), // 36
+        (1, 1, "fbttledy"), // 37
+        (1, 1, "fbttledb"), // 38
+        (1, 1, "fbttledb"), // 39
+        (1, 1, "fbrain"), // 40
+        (1, 1, "armor2"), // 41
+        (1, 1, "armor2"), // 42
+        (1, 1, "armor2"), // 43
+        (1, 1, "ring"), // 44
+        (1, 1, "ring"), // 45
+        (1, 1, "ring"), // 46
+        (1, 1, "ring"), // 47
+        (1, 1, "ring"), // 48
+        (1, 1, "armor2"), // 49
+        (1, 2, "swrdflip"), // 50
+        (1, 2, "swrdflip"), // 51
+        (1, 2, "armor2"), // 52
+        (1, 2, "swrdflip"), // 53
+        (1, 2, "swrdflip"), // 54
+        (1, 2, "swrdflip"), // 55
+        (1, 3, "swrdflip"), // 56
+        (1, 3, "swrdflip"), // 57
+        (1, 3, "swrdflip"), // 58
+        (1, 3, "mace"), // 59
+        (1, 3, "swrdflip"), // 60
+        (1, 3, "swrdflip"), // 61
+        (1, 3, "swrdflip"), // 62
+        (1, 3, "mace"), // 63
+        (1, 3, "swrdflip"), // 64
+        (1, 3, "swrdflip"), // 65
+        (1, 3, "mace"), // 66
+        (1, 3, "swrdflip"), // 67
+        (1, 3, "swrdflip"), // 68
+        (1, 3, "mace"), // 69
+        (1, 3, "mace"), // 70
+        (1, 3, "mace"), // 71
+        (1, 3, "swrdflip"), // 72
+        (1, 3, "swrdflip"), // 73
+        (1, 3, "swrdflip"), // 74
+        (2, 2, "helmut"), // 75
+        (2, 2, "rock"), // 76
+        (2, 2, "crownf"), // 77
+        (2, 2, "crownf"), // 78
+        (2, 2, "crownf"), // 79
+        (2, 2, "helmut"), // 80
+        (2, 2, "helmut"), // 81
+        (2, 2, "helmut"), // 82
+        (2, 2, "wshield"), // 83
+        (2, 2, "helmut"), // 84
+        (2, 2, "helmut"), // 85
+        (2, 2, "fbook"), // 86
+        (2, 2, "fbook"), // 87
+        (2, 2, "fbook"), // 88
+        (2, 2, "fmush"), // 89
+        (2, 2, "helmut"), // 90
+        (2, 2, "helmut"), // 91
+        (2, 2, "larmor"), // 92
+        (2, 2, "helmut"), // 93
+        (2, 2, "larmor"), // 94
+        (2, 2, "crownf"), // 95
+        (2, 2, "scroll"), // 96
+        (2, 2, "fbook"), // 97
+        (2, 2, "helmut"), // 98
+        (2, 2, "helmut"), // 99
+        (2, 3, "shield"), // 100
+        (2, 3, "axe"), // 101
+        (2, 3, "bow"), // 102
+        (2, 3, "fplatear"), // 103
+        (2, 3, "axe"), // 104
+        (2, 3, "wshield"), // 105
+        (2, 3, "cleaver"), // 106
+        (2, 3, "larmor"), // 107
+        (2, 3, "bow"), // 108
+        (2, 3, "staff"), // 109
+        (2, 3, "swrdflip"), // 110
+        (2, 3, "armor2"), // 111
+        (2, 3, "axe"), // 112
+        (2, 3, "shield"), // 113
+        (2, 3, "armor2"), // 114
+        (2, 3, "shield"), // 115
+        (2, 3, "wshield"), // 116
+        (2, 3, "shield"), // 117
+        (2, 3, "bow"), // 118
+        (2, 3, "bow"), // 119
+        (2, 3, "bow"), // 120
+        (2, 3, "mace"), // 121
+        (2, 3, "mace"), // 122
+        (2, 3, "staff"), // 123
+        (2, 3, "staff"), // 124
+        (2, 3, "staff"), // 125
+        (2, 3, "innsign"), // 126
+        (2, 3, "larmor"), // 127
+        (2, 3, "larmor"), // 128
+        (2, 3, "larmor"), // 129
+        (2, 3, "mace"), // 130
+        (2, 3, "mace"), // 131
+        (2, 3, "shield"), // 132
+        (2, 3, "bow"), // 133
+        (2, 3, "swrdflip"), // 134
+        (2, 3, "larmor"), // 135
+        (2, 3, "armor2"), // 136
+        (2, 3, "larmor"), // 137
+        (2, 3, "larmor"), // 138
+        (2, 3, "armor2"), // 139
+        (2, 3, "fanvil"), // 140
+        (2, 3, "axe"), // 141
+        (2, 3, "axe"), // 142
+        (2, 3, "axe"), // 143
+        (2, 3, "axe"), // 144
+        (2, 3, "axe"), // 145
+        (2, 3, "shield"), // 146
+        (2, 3, "shield"), // 147
+        (2, 3, "shield"), // 148
+        (2, 3, "larmor"), // 149
+        (2, 3, "larmor"), // 150
+        (2, 3, "fplatear"), // 151
+        (2, 3, "fplatear"), // 152
+        (2, 3, "fplatear"), // 153
+        (2, 3, "armor2"), // 154
+        (2, 3, "flazstaf"), // 155
+        (2, 3, "axe"), // 156
+        (2, 3, "armor2"), // 157
+        (2, 3, "bow"), // 158
+        (2, 3, "fplatear"), // 159
+        (2, 3, "swrdflip"), // 160
+        (2, 3, "swrdflip"), // 161
+        (2, 3, "mace"), // 162
+        (2, 3, "axe"), // 163
+        (2, 3, "bow"), // 164
+        (2, 3, "bow"), // 165
+        (2, 3, "staff"), // 166
+        (2, 3, "bow"), // 167
+        // Hellfire's own, from objcurs2.cel.
+        (1, 1, "ring"), // 168
+        (1, 1, "ring"), // 169
+        (1, 1, "ring"), // 170
+        (1, 1, "ring"), // 171
+        (1, 1, "ring"), // 172
+        (1, 1, "ring"), // 173
+        (1, 1, "ring"), // 174
+        (1, 1, "ring"), // 175
+        (1, 1, "ring"), // 176
+        (1, 1, "ring"), // 177
+        (1, 1, "ring"), // 178
+        (1, 1, "ring"), // 179
+        (1, 1, "ring"), // 180
+        (1, 1, "ring"), // 181
+        (1, 1, "ring"), // 182
+        (1, 1, "ring"), // 183
+        (1, 1, "ring"), // 184
+        (1, 1, "ring"), // 185
+        (1, 1, "ring"), // 186
+        (1, 1, "bombs1"), // 187
+        (1, 1, "teddys1"), // 188
+        (1, 1, "halfps1"), // 189
+        (1, 1, "halfps1"), // 190
+        (1, 1, "halfps1"), // 191
+        (1, 1, "wholeps1"), // 192
+        (1, 1, "runes1"), // 193
+        (1, 1, "runes1"), // 194
+        (1, 1, "runes1"), // 195
+        (1, 1, "runes1"), // 196
+        (1, 1, "runes1"), // 197
+        (2, 2, "donkys1"), // 198
+        (2, 2, "mooses1"), // 199
+        (1, 3, "swrdflip"), // 200
+        (1, 3, "swrdflip"), // 201
+        (1, 3, "swrdflip"), // 202
+        (2, 3, "fplatear"), // 203
+        (2, 3, "armor2"), // 204
+        (2, 3, "mace"), // 205
+        (2, 3, "swrdflip"), // 206
+        (2, 3, "staff"), // 207
+        (2, 3, "staff"), // 208
+        (2, 3, "bow"), // 209
+        (2, 3, "bow"), // 210
+        (2, 3, "axe"), // 211
+        (2, 3, "mace"), // 212
+        (2, 3, "mace"), // 213
+        (2, 3, "mace"), // 214
+        (2, 3, "axe"), // 215
+        (2, 3, "swrdflip"), // 216
+        (2, 3, "mace"), // 217
+        (2, 3, "staff"), // 218
+        (2, 3, "bow"), // 219
+        (2, 3, "mace"), // 220
+        (2, 3, "swrdflip"), // 221
+        (2, 3, "axe"), // 222
+        (2, 3, "mace"), // 223
+        (2, 3, "mace"), // 224
+        (2, 3, "fplatear"), // 225
+        (2, 3, "cows1"), // 226
+        (2, 3, "armor2"), // 227
+        (2, 3, "armor2"), // 228
+    ],
+    bases: [
+        (id: "gold", name: "Gold", kind: Gold, class: Gold, graphic: 4, min_level: 1, usable: true),
+        (id: "short_sword", name: "Short Sword", kind: Sword, class: Weapon, equip: OneHand, graphic: 64, drop: Never, min_level: 2, durability: 20, damage: (2, 6), needs: (strength: 18), value: 50),
+        (id: "buckler", name: "Buckler", kind: Shield, class: Armor, equip: OneHand, graphic: 83, drop: Never, min_level: 2, durability: 10, armor: (3, 3), value: 50),
+        (id: "club", name: "Club", kind: Mace, class: Weapon, equip: OneHand, graphic: 66, drop: Never, unique_base: "spikclub", min_level: 1, durability: 20, damage: (1, 6), value: 20),
+        (id: "short_bow", name: "Short Bow", kind: Bow, class: Weapon, equip: TwoHand, graphic: 118, drop: Never, min_level: 1, durability: 30, damage: (1, 4), value: 100),
+        (id: "short_staff_of_mana", name: "Short Staff of Mana", kind: Staff, class: Weapon, equip: TwoHand, graphic: 109, drop: Never, hellfire: true, min_level: 1, durability: 25, damage: (2, 4), needs: (magic: 20), misc: Staff, spell: "mana", value: 520),
+        (id: "cleaver", name: "Cleaver", kind: Axe, class: Weapon, equip: TwoHand, graphic: 106, drop: Never, unique_base: "cleaver", min_level: 10, durability: 10, damage: (4, 24), misc: Unique, value: 2000),
+        (id: "the_undead_crown", name: "The Undead Crown", kind: Helm, class: Armor, equip: Head, graphic: 78, drop: Never, unique_base: "skcrown", durability: 50, armor: (15, 15), effects: [RandomStealLife], misc: Unique, value: 10000),
+        (id: "empyrean_band", name: "Empyrean Band", kind: Ring, class: Misc, equip: Finger, graphic: 18, drop: Never, unique_base: "infraring", misc: Unique, value: 8000),
+        (id: "magic_rock", name: "Magic Rock", kind: Misc, class: Quest, graphic: 76, drop: Never),
+        (id: "optic_amulet", name: "Optic Amulet", kind: Amulet, class: Misc, equip: Neck, graphic: 44, drop: Never, unique_base: "optamulet", misc: Unique, value: 5000),
+        (id: "ring_of_truth", name: "Ring of Truth", kind: Ring, class: Misc, equip: Finger, graphic: 10, drop: Never, unique_base: "tring", misc: Unique, value: 1000),
+        (id: "tavern_sign", name: "Tavern Sign", kind: Misc, class: Quest, graphic: 126, drop: Never),
+        (id: "harlequin_crest", name: "Harlequin Crest", kind: Helm, class: Armor, equip: Head, graphic: 93, drop: Never, unique_base: "harcrest", durability: 15, misc: Unique, value: 15),
+        (id: "veil_of_steel", name: "Veil of Steel", kind: Helm, class: Armor, equip: Head, graphic: 85, drop: Never, unique_base: "steelveil", durability: 60, armor: (18, 18), misc: Unique),
+        (id: "golden_elixir", name: "Golden Elixir", kind: Misc, class: Misc, graphic: 17, drop: Never, unique_base: "elixir", min_level: 15),
+        (id: "anvil_of_fury", name: "Anvil of Fury", kind: Misc, class: Quest, graphic: 140, drop: Never),
+        (id: "black_mushroom", name: "Black Mushroom", kind: Misc, class: Quest, graphic: 89, drop: Never),
+        (id: "brain", name: "Brain", kind: Misc, class: Quest, graphic: 40, drop: Never),
+        (id: "fungal_tome", name: "Fungal Tome", kind: Misc, class: Quest, graphic: 97, drop: Never),
+        (id: "spectral_elixir", name: "Spectral Elixir", kind: Misc, class: Misc, graphic: 15, drop: Never, unique_base: "elixir", min_level: 15, misc: SpectralElixir, usable: true),
+        (id: "blood_stone", name: "Blood Stone", kind: Misc, class: Quest, graphic: 25, drop: Never),
+        (id: "cathedral_map", name: "Cathedral Map", kind: Misc, class: Quest, graphic: 96, drop: Never, hellfire: true, unique_base: "mapofdoom", misc: CathedralMap, usable: true),
+        (id: "heart", name: "Heart", kind: Misc, class: Quest, graphic: 19, drop: Never, misc: Ear),
+        (id: "potion_of_healing", name: "Potion of Healing", kind: Misc, class: Misc, graphic: 32, drop: Never, misc: Healing, usable: true, value: 50),
+        (id: "potion_of_mana", name: "Potion of Mana", kind: Misc, class: Misc, graphic: 39, drop: Never, misc: Mana, usable: true, value: 50),
+        (id: "scroll_of_identify", name: "Scroll of Identify", kind: Misc, class: Misc, graphic: 1, drop: Never, min_level: 1, misc: Scroll, spell: "identify", usable: true, value: 200),
+        (id: "scroll_of_town_portal", name: "Scroll of Town Portal", kind: Misc, class: Misc, graphic: 1, drop: Never, min_level: 4, misc: Scroll, spell: "town_portal", usable: true, value: 200),
+        (id: "arkaines_valor", name: "Arkaine's Valor", kind: MediumArmor, class: Armor, equip: Chest, graphic: 157, drop: Never, unique_base: "armofval", durability: 40, misc: Unique),
+        (id: "potion_of_full_healing", name: "Potion of Full Healing", kind: Misc, class: Misc, graphic: 35, drop: Never, min_level: 1, misc: FullHealing, usable: true, value: 150),
+        (id: "potion_of_full_mana", name: "Potion of Full Mana", kind: Misc, class: Misc, graphic: 0, drop: Never, min_level: 1, misc: FullMana, usable: true, value: 150),
+        (id: "griswolds_edge", name: "Griswold's Edge", kind: Sword, class: Weapon, equip: OneHand, graphic: 61, drop: Never, unique_base: "griswold", min_level: 8, durability: 50, damage: (4, 12), needs: (strength: 40), misc: Unique, value: 750),
+        (id: "bovine_plate", name: "Bovine Plate", kind: HeavyArmor, class: Armor, equip: Chest, graphic: 226, drop: Never, hellfire: true, unique_base: "bovine", durability: 40, needs: (strength: 50), misc: Unique),
+        (id: "staff_of_lazarus", name: "Staff of Lazarus", kind: Misc, class: Misc, graphic: 155, drop: Never, unique_base: "lazstaff"),
+        (id: "scroll_of_resurrect", name: "Scroll of Resurrect", kind: Misc, class: Misc, graphic: 1, drop: Never, min_level: 1, misc: TargetedScroll, spell: "resurrect", usable: true, value: 250),
+        (id: "blacksmith_oil", name: "Blacksmith Oil", kind: Misc, class: Misc, graphic: 30, drop: Never, hellfire: true, min_level: 1, misc: Oil(Blacksmith), usable: true, value: 100),
+        (id: "monk_staff", name: "Short Staff", kind: Staff, class: Weapon, equip: TwoHand, graphic: 109, drop: Never, hellfire: true, min_level: 1, durability: 25, damage: (2, 4), value: 20),
+        (id: "bard_sword", name: "Sword", kind: Sword, class: Weapon, equip: OneHand, graphic: 64, drop: Never, hellfire: true, min_level: 2, durability: 8, damage: (1, 5), needs: (strength: 15, dexterity: 20), value: 20),
+        (id: "bard_dagger", name: "Dagger", kind: Sword, class: Weapon, equip: OneHand, graphic: 51, drop: Never, hellfire: true, min_level: 1, durability: 16, damage: (1, 4), value: 20),
+        (id: "rune_bomb", name: "Rune Bomb", kind: Misc, class: Quest, graphic: 187, drop: Never, hellfire: true),
+        (id: "theodore", name: "Theodore", kind: Misc, class: Quest, graphic: 188, drop: Never, hellfire: true),
+        (id: "auric_amulet", name: "Auric Amulet", kind: Misc, class: Misc, equip: Neck, graphic: 180, drop: Never, hellfire: true, misc: AuricAmulet, value: 100),
+        (id: "torn_note_1", name: "Torn Note 1", kind: Misc, class: Quest, graphic: 189, drop: Never, hellfire: true),
+        (id: "torn_note_2", name: "Torn Note 2", kind: Misc, class: Quest, graphic: 190, drop: Never, hellfire: true),
+        (id: "torn_note_3", name: "Torn Note 3", kind: Misc, class: Quest, graphic: 191, drop: Never, hellfire: true),
+        (id: "reconstructed_note", name: "Reconstructed Note", kind: Misc, class: Quest, graphic: 192, drop: Never, hellfire: true, misc: Note, usable: true),
+        (id: "brown_suit", name: "Brown Suit", kind: Misc, class: Quest, graphic: 199, drop: Never, hellfire: true),
+        (id: "grey_suit", name: "Grey Suit", kind: Misc, class: Quest, graphic: 198, drop: Never, hellfire: true),
+        (id: "cap", name: "Cap", short_name: "Cap", kind: Helm, class: Armor, equip: Head, graphic: 91, min_level: 1, durability: 15, armor: (1, 3), value: 15),
+        (id: "skull_cap", name: "Skull Cap", short_name: "Cap", kind: Helm, class: Armor, equip: Head, graphic: 90, unique_base: "skullcap", min_level: 4, durability: 20, armor: (2, 4), value: 25),
+        (id: "helm", name: "Helm", short_name: "Helm", kind: Helm, class: Armor, equip: Head, graphic: 82, unique_base: "helm", min_level: 8, durability: 30, armor: (4, 6), needs: (strength: 25), value: 40),
+        (id: "full_helm", name: "Full Helm", short_name: "Helm", kind: Helm, class: Armor, equip: Head, graphic: 75, min_level: 12, durability: 35, armor: (6, 8), needs: (strength: 35), value: 90),
+        (id: "crown", name: "Crown", short_name: "Crown", kind: Helm, class: Armor, equip: Head, graphic: 95, unique_base: "crown", min_level: 16, durability: 40, armor: (8, 12), value: 200),
+        (id: "great_helm", name: "Great Helm", short_name: "Helm", kind: Helm, class: Armor, equip: Head, graphic: 98, unique_base: "greathelm", min_level: 20, durability: 60, armor: (10, 15), needs: (strength: 50), value: 400),
+        (id: "cape", name: "Cape", short_name: "Cape", kind: LightArmor, class: Armor, equip: Chest, graphic: 150, unique_base: "cape", min_level: 1, durability: 12, armor: (1, 5), value: 10),
+        (id: "rags", name: "Rags", short_name: "Rags", kind: LightArmor, class: Armor, equip: Chest, graphic: 128, unique_base: "rags", min_level: 1, durability: 6, armor: (2, 6), value: 5),
+        (id: "cloak", name: "Cloak", short_name: "Cloak", kind: LightArmor, class: Armor, equip: Chest, graphic: 149, unique_base: "cloak", min_level: 2, durability: 18, armor: (3, 7), value: 40),
+        (id: "robe", name: "Robe", short_name: "Robe", kind: LightArmor, class: Armor, equip: Chest, graphic: 137, unique_base: "robe", min_level: 3, durability: 24, armor: (4, 7), value: 75),
+        (id: "quilted_armor", name: "Quilted Armor", short_name: "Armor", kind: LightArmor, class: Armor, equip: Chest, graphic: 129, min_level: 4, durability: 30, armor: (7, 10), value: 200),
+        (id: "leather_armor", name: "Leather Armor", short_name: "Armor", kind: LightArmor, class: Armor, equip: Chest, graphic: 135, unique_base: "leatharmor", min_level: 6, durability: 35, armor: (10, 13), value: 300),
+        (id: "hard_leather_armor", name: "Hard Leather Armor", short_name: "Armor", kind: LightArmor, class: Armor, equip: Chest, graphic: 127, min_level: 7, durability: 40, armor: (11, 14), value: 450),
+        (id: "studded_leather_armor", name: "Studded Leather Armor", short_name: "Armor", kind: LightArmor, class: Armor, equip: Chest, graphic: 107, unique_base: "studarmor", min_level: 9, durability: 45, armor: (15, 17), needs: (strength: 20), value: 700),
+        (id: "ring_mail", name: "Ring Mail", short_name: "Mail", kind: MediumArmor, class: Armor, equip: Chest, graphic: 154, min_level: 11, durability: 50, armor: (17, 20), needs: (strength: 25), value: 900),
+        (id: "chain_mail", name: "Chain Mail", short_name: "Mail", kind: MediumArmor, class: Armor, equip: Chest, graphic: 111, unique_base: "chainmail", min_level: 13, durability: 55, armor: (18, 22), needs: (strength: 30), value: 1250),
+        (id: "scale_mail", name: "Scale Mail", short_name: "Mail", kind: MediumArmor, class: Armor, equip: Chest, graphic: 114, min_level: 15, durability: 60, armor: (23, 28), needs: (strength: 35), value: 2300),
+        (id: "breast_plate", name: "Breast Plate", short_name: "Plate", kind: HeavyArmor, class: Armor, equip: Chest, graphic: 153, unique_base: "breastplate", min_level: 16, durability: 80, armor: (20, 24), needs: (strength: 40), value: 2800),
+        (id: "splint_mail", name: "Splint Mail", short_name: "Mail", kind: MediumArmor, class: Armor, equip: Chest, graphic: 136, min_level: 17, durability: 65, armor: (30, 35), needs: (strength: 40), value: 3250),
+        (id: "plate_mail", name: "Plate Mail", short_name: "Plate", kind: HeavyArmor, class: Armor, equip: Chest, graphic: 103, unique_base: "platemail", min_level: 19, durability: 75, armor: (42, 50), needs: (strength: 60), value: 4600),
+        (id: "field_plate", name: "Field Plate", short_name: "Plate", kind: HeavyArmor, class: Armor, equip: Chest, graphic: 103, min_level: 21, durability: 80, armor: (40, 45), needs: (strength: 65), value: 5800),
+        (id: "gothic_plate", name: "Gothic Plate", short_name: "Plate", kind: HeavyArmor, class: Armor, equip: Chest, graphic: 152, min_level: 23, durability: 100, armor: (50, 60), needs: (strength: 80), value: 8000),
+        (id: "full_plate_mail", name: "Full Plate Mail", short_name: "Plate", kind: HeavyArmor, class: Armor, equip: Chest, graphic: 151, unique_base: "fullplate", min_level: 25, durability: 90, armor: (60, 75), needs: (strength: 90), value: 6500),
+        (id: "buckler_2", name: "Buckler", short_name: "Shield", kind: Shield, class: Armor, equip: OneHand, graphic: 83, unique_base: "buckler", min_level: 1, durability: 16, armor: (1, 5), value: 30),
+        (id: "small_shield", name: "Small Shield", short_name: "Shield", kind: Shield, class: Armor, equip: OneHand, graphic: 105, unique_base: "smallshield", min_level: 5, durability: 24, armor: (3, 8), needs: (strength: 25), value: 90),
+        (id: "large_shield", name: "Large Shield", short_name: "Shield", kind: Shield, class: Armor, equip: OneHand, graphic: 147, unique_base: "largeshield", min_level: 9, durability: 32, armor: (5, 10), needs: (strength: 40), value: 200),
+        (id: "kite_shield", name: "Kite Shield", short_name: "Shield", kind: Shield, class: Armor, equip: OneHand, graphic: 113, unique_base: "kiteshield", min_level: 14, durability: 40, armor: (8, 15), needs: (strength: 50), value: 400),
+        (id: "tower_shield", name: "Tower Shield", short_name: "Shield", kind: Shield, class: Armor, equip: OneHand, graphic: 132, unique_base: "gothshield", min_level: 20, durability: 50, armor: (12, 20), needs: (strength: 60), value: 850),
+        (id: "gothic_shield", name: "Gothic Shield", short_name: "Shield", kind: Shield, class: Armor, equip: OneHand, graphic: 148, unique_base: "gothshield", min_level: 23, durability: 60, armor: (14, 18), needs: (strength: 80), value: 2300),
+        (id: "potion_of_healing_2", name: "Potion of Healing", kind: Misc, class: Misc, graphic: 32, min_level: 1, misc: Healing, usable: true, value: 50),
+        (id: "potion_of_full_healing_2", name: "Potion of Full Healing", kind: Misc, class: Misc, graphic: 35, min_level: 1, misc: FullHealing, usable: true, value: 150),
+        (id: "potion_of_mana_2", name: "Potion of Mana", kind: Misc, class: Misc, graphic: 39, min_level: 1, misc: Mana, usable: true, value: 50),
+        (id: "potion_of_full_mana_2", name: "Potion of Full Mana", kind: Misc, class: Misc, graphic: 0, min_level: 1, misc: FullMana, usable: true, value: 150),
+        (id: "potion_of_rejuvenation", name: "Potion of Rejuvenation", kind: Misc, class: Misc, graphic: 37, min_level: 3, misc: Rejuvenation, usable: true, value: 120),
+        (id: "potion_of_full_rejuvenation", name: "Potion of Full Rejuvenation", kind: Misc, class: Misc, graphic: 33, min_level: 7, misc: FullRejuvenation, usable: true, value: 600),
+        (id: "blacksmith_oil_2", name: "Blacksmith Oil", kind: Misc, class: Misc, graphic: 30, hellfire: true, min_level: 1, misc: Oil(Blacksmith), usable: true, value: 100),
+        (id: "oil_of_accuracy", name: "Oil of Accuracy", kind: Misc, class: Misc, graphic: 30, hellfire: true, min_level: 1, misc: Oil(Accuracy), usable: true, value: 500),
+        (id: "oil_of_sharpness", name: "Oil of Sharpness", kind: Misc, class: Misc, graphic: 30, hellfire: true, min_level: 1, misc: Oil(Sharpness), usable: true, value: 500),
+        (id: "oil", name: "Oil", kind: Misc, class: Misc, graphic: 30, hellfire: true, min_level: 10, misc: AnyOil, usable: true),
+        (id: "elixir_of_strength", name: "Elixir of Strength", kind: Misc, class: Misc, graphic: 38, min_level: 15, misc: ElixirOfStrength, usable: true, value: 5000),
+        (id: "elixir_of_magic", name: "Elixir of Magic", kind: Misc, class: Misc, graphic: 34, min_level: 15, misc: ElixirOfMagic, usable: true, value: 5000),
+        (id: "elixir_of_dexterity", name: "Elixir of Dexterity", kind: Misc, class: Misc, graphic: 36, min_level: 15, misc: ElixirOfDexterity, usable: true, value: 5000),
+        (id: "elixir_of_vitality", name: "Elixir of Vitality", kind: Misc, class: Misc, graphic: 31, min_level: 20, misc: ElixirOfVitality, usable: true, value: 5000),
+        (id: "scroll_of_healing", name: "Scroll of Healing", kind: Misc, class: Misc, graphic: 1, min_level: 1, misc: Scroll, spell: "healing", usable: true, value: 50),
+        (id: "scroll_of_search", name: "Scroll of Search", kind: Misc, class: Misc, graphic: 1, hellfire: true, min_level: 1, misc: Scroll, spell: "search", usable: true, value: 50),
+        (id: "scroll_of_lightning", name: "Scroll of Lightning", kind: Misc, class: Misc, graphic: 1, min_level: 4, misc: TargetedScroll, spell: "lightning", usable: true, value: 150),
+        (id: "scroll_of_identify_2", name: "Scroll of Identify", kind: Misc, class: Misc, graphic: 1, min_level: 1, misc: Scroll, spell: "identify", usable: true, value: 100),
+        (id: "scroll_of_resurrect_2", name: "Scroll of Resurrect", kind: Misc, class: Misc, graphic: 1, min_level: 1, misc: TargetedScroll, spell: "resurrect", usable: true, value: 250),
+        (id: "scroll_of_fire_wall", name: "Scroll of Fire Wall", kind: Misc, class: Misc, graphic: 1, min_level: 4, needs: (magic: 17), misc: TargetedScroll, spell: "fire_wall", usable: true, value: 400),
+        (id: "scroll_of_inferno", name: "Scroll of Inferno", kind: Misc, class: Misc, graphic: 1, min_level: 1, needs: (magic: 19), misc: TargetedScroll, spell: "inferno", usable: true, value: 100),
+        (id: "scroll_of_town_portal_2", name: "Scroll of Town Portal", kind: Misc, class: Misc, graphic: 1, min_level: 4, misc: Scroll, spell: "town_portal", usable: true, value: 200),
+        (id: "scroll_of_flash", name: "Scroll of Flash", kind: Misc, class: Misc, graphic: 1, min_level: 6, needs: (magic: 21), misc: TargetedScroll, spell: "flash", usable: true, value: 500),
+        (id: "scroll_of_infravision", name: "Scroll of Infravision", kind: Misc, class: Misc, graphic: 1, min_level: 8, needs: (magic: 23), misc: Scroll, spell: "infravision", usable: true, value: 600),
+        (id: "scroll_of_phasing", name: "Scroll of Phasing", kind: Misc, class: Misc, graphic: 1, min_level: 6, needs: (magic: 25), misc: Scroll, spell: "phasing", usable: true, value: 200),
+        (id: "scroll_of_mana_shield", name: "Scroll of Mana Shield", kind: Misc, class: Misc, graphic: 1, min_level: 8, misc: Scroll, spell: "mana_shield", usable: true, value: 1200),
+        (id: "scroll_of_flame_wave", name: "Scroll of Flame Wave", kind: Misc, class: Misc, graphic: 1, min_level: 10, needs: (magic: 29), misc: TargetedScroll, spell: "flame_wave", usable: true, value: 650),
+        (id: "scroll_of_fireball", name: "Scroll of Fireball", kind: Misc, class: Misc, graphic: 1, min_level: 8, needs: (magic: 31), misc: TargetedScroll, spell: "fireball", usable: true, value: 300),
+        (id: "scroll_of_stone_curse", name: "Scroll of Stone Curse", kind: Misc, class: Misc, graphic: 1, min_level: 6, needs: (magic: 33), misc: TargetedScroll, spell: "stone_curse", usable: true, value: 800),
+        (id: "scroll_of_chain_lightning", name: "Scroll of Chain Lightning", kind: Misc, class: Misc, graphic: 1, min_level: 10, needs: (magic: 35), misc: TargetedScroll, spell: "chain_lightning", usable: true, value: 750),
+        (id: "scroll_of_guardian", name: "Scroll of Guardian", kind: Misc, class: Misc, graphic: 1, min_level: 12, needs: (magic: 47), misc: TargetedScroll, spell: "guardian", usable: true, value: 950),
+        (id: "non_item", name: "Non Item", kind: Misc, class: Misc, graphic: 1, drop: Never),
+        (id: "scroll_of_nova", name: "Scroll of Nova", kind: Misc, class: Misc, graphic: 1, min_level: 14, needs: (magic: 57), misc: Scroll, spell: "nova", usable: true, value: 1300),
+        (id: "scroll_of_golem", name: "Scroll of Golem", kind: Misc, class: Misc, graphic: 1, min_level: 10, needs: (magic: 51), misc: TargetedScroll, spell: "golem", usable: true, value: 1100),
+        (id: "scroll_of_none", name: "Scroll of None", kind: Misc, class: Misc, graphic: 1, drop: Never, min_level: 99, needs: (magic: 61), misc: TargetedScroll, usable: true, value: 1000),
+        (id: "scroll_of_teleport", name: "Scroll of Teleport", kind: Misc, class: Misc, graphic: 1, min_level: 14, needs: (magic: 81), misc: Scroll, spell: "teleport", usable: true, value: 3000),
+        (id: "scroll_of_apocalypse", name: "Scroll of Apocalypse", kind: Misc, class: Misc, graphic: 1, min_level: 22, needs: (magic: 117), misc: Scroll, spell: "apocalypse", usable: true, value: 2000),
+        (id: "book_1", name: "Book of ", kind: Misc, class: Misc, graphic: 88, min_level: 2, misc: Book, usable: true),
+        (id: "book_2", name: "Book of ", kind: Misc, class: Misc, graphic: 88, min_level: 8, misc: Book, usable: true),
+        (id: "book_3", name: "Book of ", kind: Misc, class: Misc, graphic: 88, min_level: 14, misc: Book, usable: true),
+        (id: "book_4", name: "Book of ", kind: Misc, class: Misc, graphic: 88, min_level: 20, misc: Book, usable: true),
+        (id: "dagger", name: "Dagger", short_name: "Dagger", kind: Sword, class: Weapon, equip: OneHand, graphic: 51, unique_base: "dagger", min_level: 1, durability: 16, damage: (1, 4), value: 60),
+        (id: "short_sword_2", name: "Short Sword", short_name: "Sword", kind: Sword, class: Weapon, equip: OneHand, graphic: 64, min_level: 1, durability: 24, damage: (2, 6), needs: (strength: 18), value: 120),
+        (id: "falchion", name: "Falchion", short_name: "Sword", kind: Sword, class: Weapon, equip: OneHand, graphic: 62, unique_base: "falchion", min_level: 2, durability: 20, damage: (4, 8), needs: (strength: 30), value: 250),
+        (id: "scimitar", name: "Scimitar", short_name: "Sword", kind: Sword, class: Weapon, equip: OneHand, graphic: 72, unique_base: "scimitar", min_level: 4, durability: 28, damage: (3, 7), needs: (strength: 23, dexterity: 23), value: 200),
+        (id: "claymore", name: "Claymore", short_name: "Sword", kind: Sword, class: Weapon, equip: OneHand, graphic: 65, unique_base: "claymore", min_level: 5, durability: 36, damage: (1, 12), needs: (strength: 35), value: 450),
+        (id: "blade", name: "Blade", short_name: "Blade", kind: Sword, class: Weapon, equip: OneHand, graphic: 56, min_level: 4, durability: 30, damage: (3, 8), needs: (strength: 25, dexterity: 30), value: 280),
+        (id: "sabre", name: "Sabre", short_name: "Sabre", kind: Sword, class: Weapon, equip: OneHand, graphic: 67, unique_base: "sabre", min_level: 1, durability: 45, damage: (1, 8), needs: (strength: 17), value: 170),
+        (id: "long_sword", name: "Long Sword", short_name: "Sword", kind: Sword, class: Weapon, equip: OneHand, graphic: 60, unique_base: "longswr", min_level: 6, durability: 40, damage: (2, 10), needs: (strength: 30, dexterity: 30), value: 350),
+        (id: "broad_sword", name: "Broad Sword", short_name: "Sword", kind: Sword, class: Weapon, equip: OneHand, graphic: 61, unique_base: "broadswr", min_level: 8, durability: 50, damage: (4, 12), needs: (strength: 40), value: 750),
+        (id: "bastard_sword", name: "Bastard Sword", short_name: "Sword", kind: Sword, class: Weapon, equip: OneHand, graphic: 57, unique_base: "bastardswr", min_level: 10, durability: 60, damage: (6, 15), needs: (strength: 50), value: 1000),
+        (id: "two_handed_sword", name: "Two-Handed Sword", short_name: "Sword", kind: Sword, class: Weapon, equip: TwoHand, graphic: 110, unique_base: "twohandswr", min_level: 14, durability: 75, damage: (8, 16), needs: (strength: 65), value: 1800),
+        (id: "great_sword", name: "Great Sword", short_name: "Sword", kind: Sword, class: Weapon, equip: TwoHand, graphic: 134, unique_base: "greatswr", min_level: 17, durability: 100, damage: (10, 20), needs: (strength: 75), value: 3000),
+        (id: "small_axe", name: "Small Axe", short_name: "Axe", kind: Axe, class: Weapon, equip: TwoHand, graphic: 112, unique_base: "smallaxe", min_level: 2, durability: 24, damage: (2, 10), value: 150),
+        (id: "axe", name: "Axe", short_name: "Axe", kind: Axe, class: Weapon, equip: TwoHand, graphic: 144, min_level: 4, durability: 32, damage: (4, 12), needs: (strength: 22), value: 450),
+        (id: "large_axe", name: "Large Axe", short_name: "Axe", kind: Axe, class: Weapon, equip: TwoHand, graphic: 142, unique_base: "largeaxe", min_level: 6, durability: 40, damage: (6, 16), needs: (strength: 30), value: 750),
+        (id: "broad_axe", name: "Broad Axe", short_name: "Axe", kind: Axe, class: Weapon, equip: TwoHand, graphic: 141, unique_base: "broadaxe", min_level: 8, durability: 50, damage: (8, 20), needs: (strength: 50), value: 1000),
+        (id: "battle_axe", name: "Battle Axe", short_name: "Axe", kind: Axe, class: Weapon, equip: TwoHand, graphic: 101, unique_base: "battleaxe", min_level: 10, durability: 60, damage: (10, 25), needs: (strength: 65), value: 1500),
+        (id: "great_axe", name: "Great Axe", short_name: "Axe", kind: Axe, class: Weapon, equip: TwoHand, graphic: 143, unique_base: "greataxe", min_level: 12, durability: 75, damage: (12, 30), needs: (strength: 80), value: 2500),
+        (id: "mace", name: "Mace", short_name: "Mace", kind: Mace, class: Weapon, equip: OneHand, graphic: 59, unique_base: "mace", min_level: 2, durability: 32, damage: (1, 8), needs: (strength: 16), value: 200),
+        (id: "morning_star", name: "Morning Star", short_name: "Mace", kind: Mace, class: Weapon, equip: OneHand, graphic: 63, unique_base: "mornstar", min_level: 3, durability: 40, damage: (1, 10), needs: (strength: 26), value: 300),
+        (id: "war_hammer", name: "War Hammer", short_name: "Hammer", kind: Mace, class: Weapon, equip: OneHand, graphic: 121, unique_base: "warhammer", min_level: 5, durability: 50, damage: (5, 9), needs: (strength: 40), value: 600),
+        (id: "spiked_club", name: "Spiked Club", short_name: "Club", kind: Mace, class: Weapon, equip: OneHand, graphic: 70, unique_base: "spikclub", min_level: 4, durability: 20, damage: (3, 6), needs: (strength: 18), value: 225),
+        (id: "club_2", name: "Club", short_name: "Club", kind: Mace, class: Weapon, equip: OneHand, graphic: 66, unique_base: "spikclub", min_level: 1, durability: 20, damage: (1, 6), value: 20),
+        (id: "flail", name: "Flail", short_name: "Flail", kind: Mace, class: Weapon, equip: OneHand, graphic: 131, unique_base: "flail", min_level: 7, durability: 36, damage: (2, 12), needs: (strength: 30), value: 500),
+        (id: "maul", name: "Maul", short_name: "Maul", kind: Mace, class: Weapon, equip: TwoHand, graphic: 122, unique_base: "maul", min_level: 10, durability: 50, damage: (6, 20), needs: (strength: 55), value: 900),
+        (id: "short_bow_2", name: "Short Bow", short_name: "Bow", kind: Bow, class: Weapon, equip: TwoHand, graphic: 118, drop: Double, unique_base: "shortbow", min_level: 1, durability: 30, damage: (1, 4), value: 100),
+        (id: "hunters_bow", name: "Hunter's Bow", short_name: "Bow", kind: Bow, class: Weapon, equip: TwoHand, graphic: 102, drop: Double, unique_base: "huntbow", min_level: 3, durability: 40, damage: (2, 5), needs: (strength: 20, dexterity: 35), value: 350),
+        (id: "long_bow", name: "Long Bow", short_name: "Bow", kind: Bow, class: Weapon, equip: TwoHand, graphic: 102, drop: Double, unique_base: "longbow", min_level: 5, durability: 35, damage: (1, 6), needs: (strength: 25, dexterity: 30), value: 250),
+        (id: "composite_bow", name: "Composite Bow", short_name: "Bow", kind: Bow, class: Weapon, equip: TwoHand, graphic: 133, drop: Double, unique_base: "compbow", min_level: 7, durability: 45, damage: (3, 6), needs: (strength: 25, dexterity: 40), value: 600),
+        (id: "short_battle_bow", name: "Short Battle Bow", short_name: "Bow", kind: Bow, class: Weapon, equip: TwoHand, graphic: 167, drop: Double, min_level: 9, durability: 45, damage: (3, 7), needs: (strength: 30, dexterity: 50), value: 750),
+        (id: "long_battle_bow", name: "Long Battle Bow", short_name: "Bow", kind: Bow, class: Weapon, equip: TwoHand, graphic: 119, drop: Double, unique_base: "battlebow", min_level: 11, durability: 50, damage: (1, 10), needs: (strength: 30, dexterity: 60), value: 1000),
+        (id: "short_war_bow", name: "Short War Bow", short_name: "Bow", kind: Bow, class: Weapon, equip: TwoHand, graphic: 165, drop: Double, min_level: 15, durability: 55, damage: (4, 8), needs: (strength: 35, dexterity: 70), value: 1500),
+        (id: "long_war_bow", name: "Long War Bow", short_name: "Bow", kind: Bow, class: Weapon, equip: TwoHand, graphic: 120, drop: Double, unique_base: "warbow", min_level: 19, durability: 60, damage: (1, 14), needs: (strength: 45, dexterity: 80), value: 2000),
+        (id: "short_staff", name: "Short Staff", short_name: "Staff", kind: Staff, class: Weapon, equip: TwoHand, graphic: 109, unique_base: "shortstaff", min_level: 1, durability: 25, damage: (2, 4), misc: Staff, value: 30),
+        (id: "long_staff", name: "Long Staff", short_name: "Staff", kind: Staff, class: Weapon, equip: TwoHand, graphic: 123, unique_base: "longstaff", min_level: 4, durability: 35, damage: (4, 8), misc: Staff, value: 100),
+        (id: "composite_staff", name: "Composite Staff", short_name: "Staff", kind: Staff, class: Weapon, equip: TwoHand, graphic: 166, unique_base: "compstaff", min_level: 6, durability: 45, damage: (5, 10), misc: Staff, value: 500),
+        (id: "quarter_staff", name: "Quarter Staff", short_name: "Staff", kind: Staff, class: Weapon, equip: TwoHand, graphic: 109, unique_base: "quarstaff", min_level: 9, durability: 55, damage: (6, 12), needs: (strength: 20), misc: Staff, value: 1000),
+        (id: "war_staff", name: "War Staff", short_name: "Staff", kind: Staff, class: Weapon, equip: TwoHand, graphic: 124, unique_base: "warstaff", min_level: 12, durability: 75, damage: (8, 16), needs: (strength: 30), misc: Staff, value: 1500),
+        (id: "ring", name: "Ring", short_name: "Ring", kind: Ring, class: Misc, equip: Finger, graphic: 12, unique_base: "ring", min_level: 5, misc: Ring, value: 1000),
+        (id: "ring_2", name: "Ring", short_name: "Ring", kind: Ring, class: Misc, equip: Finger, graphic: 12, unique_base: "ring", min_level: 10, misc: Ring, value: 1000),
+        (id: "ring_3", name: "Ring", short_name: "Ring", kind: Ring, class: Misc, equip: Finger, graphic: 12, unique_base: "ring", min_level: 15, misc: Ring, value: 1000),
+        (id: "amulet", name: "Amulet", short_name: "Amulet", kind: Amulet, class: Misc, equip: Neck, graphic: 45, unique_base: "amulet", min_level: 8, misc: Amulet, value: 1200),
+        (id: "amulet_2", name: "Amulet", short_name: "Amulet", kind: Amulet, class: Misc, equip: Neck, graphic: 45, unique_base: "amulet", min_level: 16, misc: Amulet, value: 1200),
+        (id: "rune_of_fire", name: "Rune of Fire", short_name: "Rune", kind: Misc, class: Misc, graphic: 193, hellfire: true, min_level: 1, misc: Rune, spell: "rune_of_fire", usable: true, value: 100),
+        (id: "rune_of_lightning", name: "Rune of Lightning", short_name: "Rune", kind: Misc, class: Misc, graphic: 195, hellfire: true, min_level: 3, needs: (magic: 13), misc: Rune, spell: "rune_of_light", usable: true, value: 200),
+        (id: "greater_rune_of_fire", name: "Greater Rune of Fire", short_name: "Rune", kind: Misc, class: Misc, graphic: 194, hellfire: true, min_level: 7, needs: (magic: 42), misc: Rune, spell: "rune_of_immolation", usable: true, value: 400),
+        (id: "greater_rune_of_lightning", name: "Greater Rune of Lightning", short_name: "Rune", kind: Misc, class: Misc, graphic: 196, hellfire: true, min_level: 7, needs: (magic: 42), misc: Rune, spell: "rune_of_nova", usable: true, value: 500),
+        (id: "rune_of_stone", name: "Rune of Stone", short_name: "Rune", kind: Misc, class: Misc, graphic: 197, hellfire: true, min_level: 7, needs: (magic: 25), misc: Rune, spell: "rune_of_stone", usable: true, value: 300),
+        (id: "sorcerer_short_staff", name: "Short Staff of Charged Bolt", kind: Staff, class: Weapon, equip: TwoHand, graphic: 109, drop: Never, min_level: 1, durability: 25, damage: (2, 4), needs: (magic: 20), misc: Staff, spell: "charged_bolt", value: 520),
+    ],
+    prefixes: [
+        (name: "Tin", power: (ToHitCurse, 6, 10), level: 3, on: [Weapon, Bow, Jewelry], double: true, multiplier: -3),
+        (name: "Brass", power: (ToHitCurse, 1, 5), level: 1, on: [Weapon, Bow, Jewelry], double: true, multiplier: -2),
+        (name: "Bronze", power: (ToHit, 1, 5), level: 1, on: [Weapon, Bow, Jewelry], double: true, good: true, price: (100, 500), multiplier: 2),
+        (name: "Iron", power: (ToHit, 6, 10), level: 4, on: [Weapon, Bow, Jewelry], double: true, good: true, price: (600, 1000), multiplier: 3),
+        (name: "Steel", power: (ToHit, 11, 15), level: 6, on: [Weapon, Bow, Jewelry], double: true, good: true, price: (1100, 1500), multiplier: 5),
+        (name: "Silver", power: (ToHit, 16, 20), level: 9, on: [Weapon, Bow, Jewelry], alignment: Good, double: true, good: true, price: (1600, 2000), multiplier: 7),
+        (name: "Gold", power: (ToHit, 21, 30), level: 12, on: [Weapon, Bow, Jewelry], alignment: Good, double: true, good: true, price: (2100, 3000), multiplier: 9),
+        (name: "Platinum", power: (ToHit, 31, 40), level: 16, on: [Weapon, Bow], alignment: Good, double: true, good: true, price: (3100, 4000), multiplier: 11),
+        (name: "Mithril", power: (ToHit, 41, 60), level: 20, on: [Weapon, Bow], alignment: Good, double: true, good: true, price: (4100, 6000), multiplier: 13),
+        (name: "Meteoric", power: (ToHit, 61, 80), level: 23, on: [Weapon, Bow], double: true, good: true, price: (6100, 10000), multiplier: 15),
+        (name: "Weird", power: (ToHit, 81, 100), level: 35, on: [Weapon, Bow], double: true, good: true, price: (10100, 14000), multiplier: 17),
+        (name: "Strange", power: (ToHit, 101, 150), level: 60, on: [Weapon, Bow], double: true, good: true, price: (14100, 20000), multiplier: 20),
+        (name: "Useless", power: (DamagePercentCurse, 100, 100), level: 5, on: [Weapon, Bow], hellfire_staff: true, double: true, multiplier: -8),
+        (name: "Bent", power: (DamagePercentCurse, 50, 75), level: 3, on: [Weapon, Bow], hellfire_staff: true, double: true, multiplier: -4),
+        (name: "Weak", power: (DamagePercentCurse, 25, 45), level: 1, on: [Weapon, Bow], hellfire_staff: true, double: true, multiplier: -3),
+        (name: "Jagged", power: (DamagePercent, 20, 35), level: 4, on: [Weapon, Bow], hellfire_staff: true, double: true, good: true, price: (250, 450), multiplier: 3),
+        (name: "Deadly", power: (DamagePercent, 36, 50), level: 6, on: [Weapon, Bow], hellfire_staff: true, double: true, good: true, price: (500, 700), multiplier: 4),
+        (name: "Heavy", power: (DamagePercent, 51, 65), level: 9, on: [Weapon, Bow], hellfire_staff: true, double: true, good: true, price: (750, 950), multiplier: 5),
+        (name: "Vicious", power: (DamagePercent, 66, 80), level: 12, on: [Weapon, Bow], hellfire_staff: true, alignment: Evil, double: true, good: true, price: (1000, 1450), multiplier: 8),
+        (name: "Brutal", power: (DamagePercent, 81, 95), level: 16, on: [Weapon, Bow], hellfire_staff: true, double: true, good: true, price: (1500, 1950), multiplier: 10),
+        (name: "Massive", power: (DamagePercent, 96, 110), level: 20, on: [Weapon, Bow], hellfire_staff: true, double: true, good: true, price: (2000, 2450), multiplier: 13),
+        (name: "Savage", power: (DamagePercent, 111, 125), level: 23, on: [Weapon, Bow], double: true, good: true, price: (2500, 3000), multiplier: 15),
+        (name: "Ruthless", power: (DamagePercent, 126, 150), level: 35, on: [Weapon, Bow], double: true, good: true, price: (10100, 15000), multiplier: 17),
+        (name: "Merciless", power: (DamagePercent, 151, 175), level: 60, on: [Weapon, Bow], double: true, good: true, price: (15000, 20000), multiplier: 20),
+        (name: "Clumsy", power: (ToHitAndDamagePercentCurse, 50, 75), level: 5, on: [Weapon, Staff, Bow], double: true, multiplier: -7),
+        (name: "Dull", power: (ToHitAndDamagePercentCurse, 25, 45), level: 1, on: [Weapon, Staff, Bow], double: true, multiplier: -5),
+        (name: "Sharp", power: (ToHitAndDamagePercent, 20, 35), level: 1, on: [Weapon, Staff, Bow], double: true, price: (350, 950), multiplier: 5),
+        (name: "Fine", power: (ToHitAndDamagePercent, 36, 50), level: 6, on: [Weapon, Staff, Bow], double: true, good: true, price: (1100, 1700), multiplier: 7),
+        (name: "Warrior's", power: (ToHitAndDamagePercent, 51, 65), level: 10, on: [Weapon, Staff, Bow], double: true, good: true, price: (1850, 2450), multiplier: 13),
+        (name: "Soldier's", power: (ToHitAndDamagePercent, 66, 80), level: 15, on: [Weapon, Staff], double: true, good: true, price: (2600, 3950), multiplier: 17),
+        (name: "Lord's", power: (ToHitAndDamagePercent, 81, 95), level: 19, on: [Weapon, Staff], double: true, good: true, price: (4100, 5950), multiplier: 21),
+        (name: "Knight's", power: (ToHitAndDamagePercent, 96, 110), level: 23, on: [Weapon, Staff], double: true, good: true, price: (6100, 8450), multiplier: 26),
+        (name: "Master's", power: (ToHitAndDamagePercent, 111, 125), level: 28, on: [Weapon, Staff], double: true, good: true, price: (8600, 13000), multiplier: 30),
+        (name: "Champion's", power: (ToHitAndDamagePercent, 126, 150), level: 40, on: [Weapon, Staff], double: true, good: true, price: (15200, 24000), multiplier: 33),
+        (name: "King's", power: (ToHitAndDamagePercent, 151, 175), level: 28, on: [Weapon, Staff], double: true, good: true, price: (24100, 35000), multiplier: 38),
+        (name: "Vulnerable", power: (ArmorPercentCurse, 51, 100), level: 3, on: [Armor, Shield], double: true, multiplier: -3),
+        (name: "Rusted", power: (ArmorPercentCurse, 25, 50), level: 1, on: [Armor, Shield], double: true, multiplier: -2),
+        (name: "Fine", power: (ArmorPercent, 20, 30), level: 1, on: [Armor, Shield], double: true, good: true, price: (20, 100), multiplier: 2),
+        (name: "Strong", power: (ArmorPercent, 31, 40), level: 3, on: [Armor, Shield], double: true, good: true, price: (120, 200), multiplier: 3),
+        (name: "Grand", power: (ArmorPercent, 41, 55), level: 6, on: [Armor, Shield], double: true, good: true, price: (220, 300), multiplier: 5),
+        (name: "Valiant", power: (ArmorPercent, 56, 70), level: 10, on: [Armor, Shield], double: true, good: true, price: (320, 400), multiplier: 7),
+        (name: "Glorious", power: (ArmorPercent, 71, 90), level: 14, on: [Armor, Shield], alignment: Good, double: true, good: true, price: (420, 600), multiplier: 9),
+        (name: "Blessed", power: (ArmorPercent, 91, 110), level: 19, on: [Armor, Shield], alignment: Good, double: true, good: true, price: (620, 800), multiplier: 11),
+        (name: "Saintly", power: (ArmorPercent, 111, 130), level: 24, on: [Armor, Shield], alignment: Good, double: true, good: true, price: (820, 1200), multiplier: 13),
+        (name: "Awesome", power: (ArmorPercent, 131, 150), level: 28, on: [Armor, Shield], alignment: Good, double: true, good: true, price: (1220, 2000), multiplier: 15),
+        (name: "Holy", power: (ArmorPercent, 151, 170), level: 35, on: [Armor, Shield], alignment: Good, double: true, good: true, price: (5200, 6000), multiplier: 17),
+        (name: "Godly", power: (ArmorPercent, 171, 200), level: 60, on: [Armor, Shield], alignment: Good, double: true, good: true, price: (6200, 7000), multiplier: 20),
+        (name: "Red", power: (FireResist, 10, 20), level: 4, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (500, 1500), multiplier: 2),
+        (name: "Crimson", power: (FireResist, 21, 30), level: 10, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (2100, 3000), multiplier: 2),
+        (name: "Crimson", power: (FireResist, 31, 40), level: 16, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (3100, 4000), multiplier: 2),
+        (name: "Garnet", power: (FireResist, 41, 50), level: 20, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (8200, 12000), multiplier: 3),
+        (name: "Ruby", power: (FireResist, 51, 60), level: 26, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (17100, 20000), multiplier: 5),
+        (name: "Blue", power: (LightningResist, 10, 20), level: 4, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (500, 1500), multiplier: 2),
+        (name: "Azure", power: (LightningResist, 21, 30), level: 10, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (2100, 3000), multiplier: 2),
+        (name: "Lapis", power: (LightningResist, 31, 40), level: 16, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (3100, 4000), multiplier: 2),
+        (name: "Cobalt", power: (LightningResist, 41, 50), level: 20, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (8200, 12000), multiplier: 3),
+        (name: "Sapphire", power: (LightningResist, 51, 60), level: 26, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (17100, 20000), multiplier: 5),
+        (name: "White", power: (MagicResist, 10, 20), level: 4, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (500, 1500), multiplier: 2),
+        (name: "Pearl", power: (MagicResist, 21, 30), level: 10, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (2100, 3000), multiplier: 2),
+        (name: "Ivory", power: (MagicResist, 31, 40), level: 16, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (3100, 4000), multiplier: 2),
+        (name: "Crystal", power: (MagicResist, 41, 50), level: 20, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (8200, 12000), multiplier: 3),
+        (name: "Diamond", power: (MagicResist, 51, 60), level: 26, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (17100, 20000), multiplier: 5),
+        (name: "Topaz", power: (AllResists, 10, 15), level: 8, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (2000, 5000), multiplier: 3),
+        (name: "Amber", power: (AllResists, 16, 20), level: 12, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (7400, 10000), multiplier: 3),
+        (name: "Jade", power: (AllResists, 21, 30), level: 18, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (11000, 15000), multiplier: 3),
+        (name: "Obsidian", power: (AllResists, 31, 40), level: 24, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (24000, 40000), multiplier: 4),
+        (name: "Emerald", power: (AllResists, 41, 50), level: 31, on: [Shield, Weapon, Staff, Bow], good: true, price: (61000, 75000), multiplier: 7),
+        (name: "Hyena's", power: (ManaCurse, 11, 25), level: 4, on: [Staff, Jewelry], price: (100, 1000), multiplier: -2),
+        (name: "Frog's", power: (ManaCurse, 1, 10), level: 1, on: [Staff, Jewelry], alignment: Evil, multiplier: -2),
+        (name: "Spider's", power: (Mana, 10, 15), level: 1, on: [Staff, Jewelry], alignment: Evil, good: true, price: (500, 1000), multiplier: 2),
+        (name: "Raven's", power: (Mana, 15, 20), level: 5, on: [Staff, Jewelry], good: true, price: (1100, 2000), multiplier: 3),
+        (name: "Snake's", power: (Mana, 21, 30), level: 9, on: [Staff, Jewelry], good: true, price: (2100, 4000), multiplier: 5),
+        (name: "Serpent's", power: (Mana, 30, 40), level: 15, on: [Staff, Jewelry], good: true, price: (4100, 6000), multiplier: 7),
+        (name: "Drake's", power: (Mana, 41, 50), level: 21, on: [Staff, Jewelry], good: true, price: (6100, 10000), multiplier: 9),
+        (name: "Dragon's", power: (Mana, 51, 60), level: 27, on: [Staff, Jewelry], good: true, price: (10100, 15000), multiplier: 11),
+        (name: "Wyrm's", power: (Mana, 61, 80), level: 35, on: [Staff], good: true, price: (15100, 19000), multiplier: 12),
+        (name: "Hydra's", power: (Mana, 81, 100), level: 60, on: [Staff], good: true, price: (19100, 30000), multiplier: 13),
+        (name: "Angel's", power: (SpellLevels, 1, 1), level: 15, on: [Staff], alignment: Good, good: true, price: (25000, 25000), multiplier: 2),
+        (name: "Arch-Angel's", power: (SpellLevels, 2, 2), level: 25, on: [Staff], alignment: Good, good: true, price: (50000, 50000), multiplier: 3),
+        (name: "Plentiful", power: (Charges, 2, 2), level: 4, on: [Staff], good: true, price: (2000, 2000), multiplier: 2),
+        (name: "Bountiful", power: (Charges, 3, 3), level: 9, on: [Staff], good: true, price: (3000, 3000), multiplier: 3),
+        (name: "Flaming", power: (FireDamage, 1, 10), level: 7, on: [Weapon, Staff], good: true, price: (5000, 5000), multiplier: 2),
+        (name: "Lightning", power: (LightningDamage, 2, 20), level: 18, on: [Weapon, Staff], good: true, price: (10000, 10000), multiplier: 2),
+        (name: "Jester's", power: (RandomDamage, 1, 1), level: 7, on: [Weapon], hellfire: true, good: true, price: (1200, 1200), multiplier: 3),
+        (name: "Crystalline", power: (Crystalline, 30, 70), level: 5, on: [Weapon], hellfire: true, good: true, price: (1000, 3000), multiplier: 3),
+        (name: "Doppelganger's", power: (Doubles, 81, 95), level: 11, on: [Weapon, Staff], hellfire: true, good: true, price: (2000, 2400), multiplier: 10),
+    ],
+    suffixes: [
+        (name: "quality", power: (DamageAdded, 1, 2), level: 2, on: [Weapon, Bow], hellfire_staff: true, good: true, price: (100, 200), multiplier: 2),
+        (name: "maiming", power: (DamageAdded, 3, 5), level: 7, on: [Weapon, Bow], hellfire_staff: true, good: true, price: (1300, 1500), multiplier: 3),
+        (name: "slaying", power: (DamageAdded, 6, 8), level: 15, on: [Weapon], good: true, price: (2600, 3000), multiplier: 5),
+        (name: "gore", power: (DamageAdded, 9, 12), level: 25, on: [Weapon], good: true, price: (4100, 5000), multiplier: 8),
+        (name: "carnage", power: (DamageAdded, 13, 16), level: 35, on: [Weapon], good: true, price: (5100, 10000), multiplier: 10),
+        (name: "slaughter", power: (DamageAdded, 17, 20), level: 60, on: [Weapon], good: true, price: (10100, 15000), multiplier: 13),
+        (name: "pain", power: (DamageTakenCurse, 2, 4), level: 4, on: [Armor, Shield, Jewelry], alignment: Evil, multiplier: -4),
+        (name: "tears", power: (DamageTakenCurse, 1, 1), level: 2, on: [Armor, Shield, Jewelry], alignment: Evil, multiplier: -2),
+        (name: "health", power: (DamageTaken, 1, 1), level: 2, on: [Armor, Shield, Jewelry], alignment: Good, good: true, price: (200, 200), multiplier: 2),
+        (name: "protection", power: (DamageTaken, 2, 2), level: 6, on: [Armor, Shield], alignment: Good, good: true, price: (400, 800), multiplier: 4),
+        (name: "absorption", power: (DamageTaken, 3, 3), level: 12, on: [Armor, Shield], alignment: Good, good: true, price: (1001, 2500), multiplier: 10),
+        (name: "deflection", power: (DamageTaken, 4, 4), level: 20, on: [Armor], alignment: Good, good: true, price: (2500, 6500), multiplier: 15),
+        (name: "osmosis", power: (DamageTaken, 5, 6), level: 50, on: [Armor], alignment: Good, good: true, price: (7500, 10000), multiplier: 20),
+        (name: "frailty", power: (StrengthCurse, 6, 10), level: 3, on: [Armor, Shield, Weapon, Bow, Jewelry], alignment: Evil, multiplier: -3),
+        (name: "weakness", power: (StrengthCurse, 1, 5), level: 1, on: [Armor, Shield, Weapon, Bow, Jewelry], hellfire_staff: true, alignment: Evil, multiplier: -2),
+        (name: "strength", power: (Strength, 1, 5), level: 1, on: [Armor, Shield, Weapon, Bow, Jewelry], hellfire_staff: true, good: true, price: (200, 1000), multiplier: 2),
+        (name: "might", power: (Strength, 6, 10), level: 5, on: [Armor, Shield, Weapon, Bow, Jewelry], good: true, price: (1200, 2000), multiplier: 3),
+        (name: "power", power: (Strength, 11, 15), level: 11, on: [Armor, Shield, Weapon, Bow, Jewelry], good: true, price: (2200, 3000), multiplier: 4),
+        (name: "giants", power: (Strength, 16, 20), level: 17, on: [Armor, Weapon, Bow, Jewelry], good: true, price: (3200, 5000), multiplier: 7),
+        (name: "titans", power: (Strength, 21, 30), level: 23, on: [Weapon, Jewelry], good: true, price: (5200, 10000), multiplier: 10),
+        (name: "paralysis", power: (DexterityCurse, 6, 10), level: 3, on: [Armor, Shield, Weapon, Bow, Jewelry], alignment: Evil, multiplier: -3),
+        (name: "atrophy", power: (DexterityCurse, 1, 5), level: 1, on: [Armor, Shield, Weapon, Bow, Jewelry], hellfire_staff: true, alignment: Evil, multiplier: -2),
+        (name: "dexterity", power: (Dexterity, 1, 5), level: 1, on: [Armor, Shield, Weapon, Bow, Jewelry], hellfire_staff: true, good: true, price: (200, 1000), multiplier: 2),
+        (name: "skill", power: (Dexterity, 6, 10), level: 5, on: [Armor, Shield, Weapon, Bow, Jewelry], good: true, price: (1200, 2000), multiplier: 3),
+        (name: "accuracy", power: (Dexterity, 11, 15), level: 11, on: [Armor, Shield, Weapon, Bow, Jewelry], good: true, price: (2200, 3000), multiplier: 4),
+        (name: "precision", power: (Dexterity, 16, 20), level: 17, on: [Armor, Weapon, Bow, Jewelry], good: true, price: (3200, 5000), multiplier: 7),
+        (name: "perfection", power: (Dexterity, 21, 30), level: 23, on: [Bow, Jewelry], good: true, price: (5200, 10000), multiplier: 10),
+        (name: "the fool", power: (MagicCurse, 6, 10), level: 3, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], alignment: Evil, multiplier: -3),
+        (name: "dyslexia", power: (MagicCurse, 1, 5), level: 1, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], alignment: Evil, multiplier: -2),
+        (name: "magic", power: (Magic, 1, 5), level: 1, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (200, 1000), multiplier: 2),
+        (name: "the mind", power: (Magic, 6, 10), level: 5, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (1200, 2000), multiplier: 3),
+        (name: "brilliance", power: (Magic, 11, 15), level: 11, on: [Armor, Shield, Weapon, Staff, Bow, Jewelry], good: true, price: (2200, 3000), multiplier: 4),
+        (name: "sorcery", power: (Magic, 16, 20), level: 17, on: [Armor, Weapon, Staff, Bow, Jewelry], good: true, price: (3200, 5000), multiplier: 7),
+        (name: "wizardry", power: (Magic, 21, 30), level: 23, on: [Staff, Jewelry], good: true, price: (5200, 10000), multiplier: 10),
+        (name: "illness", power: (VitalityCurse, 6, 10), level: 3, on: [Armor, Shield, Weapon, Bow, Jewelry], hellfire_staff: true, alignment: Evil, multiplier: -3),
+        (name: "disease", power: (VitalityCurse, 1, 5), level: 1, on: [Armor, Shield, Weapon, Bow, Jewelry], hellfire_staff: true, alignment: Evil, multiplier: -2),
+        (name: "vitality", power: (Vitality, 1, 5), level: 1, on: [Armor, Shield, Weapon, Bow, Jewelry], hellfire_staff: true, alignment: Good, good: true, price: (200, 1000), multiplier: 2),
+        (name: "zest", power: (Vitality, 6, 10), level: 5, on: [Armor, Shield, Weapon, Bow, Jewelry], alignment: Good, good: true, price: (1200, 2000), multiplier: 3),
+        (name: "vim", power: (Vitality, 11, 15), level: 11, on: [Armor, Shield, Weapon, Bow, Jewelry], alignment: Good, good: true, price: (2200, 3000), multiplier: 4),
+        (name: "vigor", power: (Vitality, 16, 20), level: 17, on: [Armor, Weapon, Bow, Jewelry], alignment: Good, good: true, price: (3200, 5000), multiplier: 7),
+        (name: "life", power: (Vitality, 21, 30), level: 23, on: [Jewelry], alignment: Good, good: true, price: (5200, 10000), multiplier: 10),
+        (name: "trouble", power: (AllAttributesCurse, 6, 10), level: 12, on: [Armor, Shield, Weapon, Bow, Jewelry], hellfire_staff: true, alignment: Evil, multiplier: -10),
+        (name: "the pit", power: (AllAttributesCurse, 1, 5), level: 5, on: [Armor, Shield, Weapon, Bow, Jewelry], hellfire_staff: true, alignment: Evil, multiplier: -5),
+        (name: "the sky", power: (AllAttributes, 1, 3), level: 5, on: [Armor, Shield, Weapon, Bow, Jewelry], hellfire_staff: true, good: true, price: (800, 4000), multiplier: 5),
+        (name: "the moon", power: (AllAttributes, 4, 7), level: 11, on: [Armor, Shield, Weapon, Bow, Jewelry], hellfire_staff: true, good: true, price: (4800, 8000), multiplier: 10),
+        (name: "the stars", power: (AllAttributes, 8, 11), level: 17, on: [Armor, Weapon, Bow, Jewelry], good: true, price: (8800, 12000), multiplier: 15),
+        (name: "the heavens", power: (AllAttributes, 12, 15), level: 25, on: [Weapon, Bow, Jewelry], good: true, price: (12800, 20000), multiplier: 20),
+        (name: "the zodiac", power: (AllAttributes, 16, 20), level: 30, on: [Jewelry], good: true, price: (20800, 40000), multiplier: 30),
+        (name: "the vulture", power: (LifeCurse, 11, 25), level: 4, on: [Armor, Shield, Jewelry], alignment: Evil, multiplier: -4),
+        (name: "the jackal", power: (LifeCurse, 1, 10), level: 1, on: [Armor, Shield, Jewelry], alignment: Evil, multiplier: -2),
+        (name: "the fox", power: (Life, 10, 15), level: 1, on: [Armor, Shield, Jewelry], good: true, price: (100, 1000), multiplier: 2),
+        (name: "the jaguar", power: (Life, 16, 20), level: 5, on: [Armor, Shield, Jewelry], good: true, price: (1100, 2000), multiplier: 3),
+        (name: "the eagle", power: (Life, 21, 30), level: 9, on: [Armor, Shield, Jewelry], good: true, price: (2100, 4000), multiplier: 5),
+        (name: "the wolf", power: (Life, 30, 40), level: 15, on: [Armor, Shield, Jewelry], good: true, price: (4100, 6000), multiplier: 7),
+        (name: "the tiger", power: (Life, 41, 50), level: 21, on: [Armor, Shield, Jewelry], good: true, price: (6100, 10000), multiplier: 9),
+        (name: "the lion", power: (Life, 51, 60), level: 27, on: [Armor, Jewelry], good: true, price: (10100, 15000), multiplier: 11),
+        (name: "the mammoth", power: (Life, 61, 80), level: 35, on: [Armor], good: true, price: (15100, 19000), multiplier: 12),
+        (name: "the whale", power: (Life, 81, 100), level: 60, on: [Armor], good: true, price: (19100, 30000), multiplier: 13),
+        (name: "fragility", power: (DurabilityCurse, 100, 100), level: 3, on: [Armor, Shield, Weapon], alignment: Evil, multiplier: -4),
+        (name: "brittleness", power: (DurabilityCurse, 26, 75), level: 1, on: [Armor, Shield, Weapon], alignment: Evil, multiplier: -2),
+        (name: "sturdiness", power: (Durability, 26, 75), level: 1, on: [Armor, Shield, Weapon], hellfire_staff: true, good: true, price: (100, 100), multiplier: 2),
+        (name: "craftsmanship", power: (Durability, 51, 100), level: 6, on: [Armor, Shield, Weapon], hellfire_staff: true, good: true, price: (200, 200), multiplier: 2),
+        (name: "structure", power: (Durability, 101, 200), level: 12, on: [Armor, Shield, Weapon], hellfire_staff: true, good: true, price: (300, 300), multiplier: 2),
+        (name: "the ages", power: (Indestructible, 0, 0), level: 25, on: [Armor, Shield, Weapon], hellfire_staff: true, good: true, price: (600, 600), multiplier: 5),
+        (name: "the dark", power: (LightRadiusCurse, 4, 4), level: 6, on: [Armor, Weapon, Jewelry], alignment: Evil, multiplier: -3),
+        (name: "the night", power: (LightRadiusCurse, 2, 2), level: 3, on: [Armor, Weapon, Jewelry], alignment: Evil, multiplier: -2),
+        (name: "light", power: (LightRadius, 2, 2), level: 4, on: [Armor, Weapon, Jewelry], alignment: Good, good: true, price: (750, 750), multiplier: 2),
+        (name: "radiance", power: (LightRadius, 4, 4), level: 8, on: [Armor, Weapon, Jewelry], alignment: Good, good: true, price: (1500, 1500), multiplier: 3),
+        (name: "flame", power: (FireArrows, 1, 3), level: 1, on: [Bow], good: true, price: (2000, 2000), multiplier: 2),
+        (name: "fire", power: (FireArrows, 1, 6), level: 11, on: [Bow], good: true, price: (4000, 4000), multiplier: 4),
+        (name: "burning", power: (FireArrows, 1, 16), level: 35, on: [Bow], good: true, price: (6000, 6000), multiplier: 6),
+        (name: "shock", power: (LightningArrows, 1, 6), level: 13, on: [Bow], good: true, price: (6000, 6000), multiplier: 2),
+        (name: "lightning", power: (LightningArrows, 1, 10), level: 21, on: [Bow], good: true, price: (8000, 8000), multiplier: 4),
+        (name: "thunder", power: (LightningArrows, 1, 20), level: 60, on: [Bow], good: true, price: (12000, 12000), multiplier: 6),
+        (name: "many", power: (Durability, 100, 100), level: 3, on: [Bow], good: true, price: (750, 750), multiplier: 2),
+        (name: "plenty", power: (Durability, 200, 200), level: 7, on: [Bow], good: true, price: (1500, 1500), multiplier: 3),
+        (name: "thorns", power: (Thorns, 1, 3), level: 1, on: [Armor, Shield], good: true, price: (500, 500), multiplier: 2),
+        (name: "corruption", power: (NoMana, 0, 0), level: 5, on: [Armor, Shield, Weapon], alignment: Evil, price: (-1000, -1000), multiplier: 2),
+        (name: "thieves", power: (HalfTrapDamage, 0, 0), level: 11, on: [Armor, Shield, Jewelry], good: true, price: (1500, 1500), multiplier: 2),
+        (name: "the bear", power: (Knockback, 0, 0), level: 5, on: [Weapon, Staff, Bow], alignment: Evil, good: true, price: (750, 750), multiplier: 2),
+        (name: "the bat", power: (StealMana, 3, 3), level: 8, on: [Weapon], good: true, price: (7500, 7500), multiplier: 3),
+        (name: "vampires", power: (StealMana, 5, 5), level: 19, on: [Weapon], good: true, price: (15000, 15000), multiplier: 3),
+        (name: "the leech", power: (StealLife, 3, 3), level: 8, on: [Weapon], good: true, price: (7500, 7500), multiplier: 3),
+        (name: "blood", power: (StealLife, 5, 5), level: 19, on: [Weapon], good: true, price: (15000, 15000), multiplier: 3),
+        (name: "piercing", power: (ArmorPiercing, 2, 6), level: 1, on: [Weapon, Bow], good: true, price: (1000, 1000), multiplier: 3),
+        (name: "puncturing", power: (ArmorPiercing, 4, 12), level: 9, on: [Weapon, Bow], good: true, price: (2000, 2000), multiplier: 6),
+        (name: "bashing", power: (ArmorPiercing, 8, 24), level: 17, on: [Weapon], good: true, price: (4000, 4000), multiplier: 12),
+        (name: "readiness", power: (FastAttack, 1, 1), level: 1, on: [Weapon, Staff, Bow], good: true, price: (2000, 2000), multiplier: 2),
+        (name: "swiftness", power: (FastAttack, 2, 2), level: 10, on: [Weapon, Staff, Bow], good: true, price: (4000, 4000), multiplier: 4),
+        (name: "speed", power: (FastAttack, 3, 3), level: 19, on: [Weapon, Staff], good: true, price: (8000, 8000), multiplier: 8),
+        (name: "haste", power: (FastAttack, 4, 4), level: 27, on: [Weapon, Staff], good: true, price: (16000, 16000), multiplier: 16),
+        (name: "balance", power: (FastHitRecovery, 1, 1), level: 1, on: [Armor, Jewelry], good: true, price: (2000, 2000), multiplier: 2),
+        (name: "stability", power: (FastHitRecovery, 2, 2), level: 10, on: [Armor, Jewelry], good: true, price: (4000, 4000), multiplier: 4),
+        (name: "harmony", power: (FastHitRecovery, 3, 3), level: 20, on: [Armor, Jewelry], good: true, price: (8000, 8000), multiplier: 8),
+        (name: "blocking", power: (FastBlock, 1, 1), level: 5, on: [Shield], good: true, price: (4000, 4000), multiplier: 4),
+        (name: "devastation", power: (Devastation, 1, 1), level: 1, on: [Weapon, Staff, Bow], hellfire: true, good: true, price: (1200, 1200), multiplier: 3),
+        (name: "decay", power: (Decay, 150, 250), level: 1, on: [Weapon, Staff, Bow], hellfire: true, good: true, price: (200, 200), multiplier: 2),
+        (name: "peril", power: (Peril, 1, 1), level: 5, on: [Weapon, Staff, Bow], hellfire: true, good: true, price: (500, 500), multiplier: 1),
+    ],
+    uniques: [
+        (name: "The Butcher's Cleaver", base: "cleaver", level: 1, value: 3650, powers: [(Strength, 10, 10), (SetDamage, 4, 24), (SetDurability, 10, 10)]),
+        (name: "The Undead Crown", base: "skcrown", level: 1, value: 16650, powers: [(RandomStealLife, 0, 0), (SetArmor, 8, 8), (Graphic, 77, 0)]),
+        (name: "Empyrean Band", base: "infraring", level: 1, value: 8000, powers: [(AllAttributes, 2, 2), (LightRadius, 2, 2), (FastHitRecovery, 1, 1), (HalfTrapDamage, 0, 0)]),
+        (name: "Optic Amulet", base: "optamulet", level: 1, value: 9750, powers: [(LightRadius, 2, 2), (LightningResist, 20, 20), (DamageTaken, 1, 1), (Magic, 5, 5), (Graphic, 44, 0)]),
+        (name: "Ring of Truth", base: "tring", level: 1, value: 9100, powers: [(Life, 10, 10), (DamageTaken, 1, 1), (AllResists, 10, 10), (Graphic, 10, 0)]),
+        (name: "Harlequin Crest", base: "harcrest", level: 1, value: 4000, powers: [(ArmorCurse, 3, 3), (DamageTaken, 1, 1), (AllAttributes, 2, 2), (Life, 7, 7), (Mana, 7, 7), (Graphic, 81, 0)]),
+        (name: "Veil of Steel", base: "steelveil", level: 1, value: 63800, powers: [(AllResists, 50, 50), (LightRadiusCurse, 2, 2), (ArmorPercent, 60, 60), (ManaCurse, 30, 30), (Strength, 15, 15), (Vitality, 15, 15)]),
+        (name: "Arkaine's Valor", base: "armofval", level: 1, value: 42000, powers: [(SetArmor, 25, 25), (Vitality, 10, 10), (DamageTaken, 3, 3), (FastHitRecovery, 3, 3)]),
+        (name: "Griswold's Edge", base: "griswold", level: 1, value: 42000, powers: [(FireDamage, 1, 10), (ToHit, 25, 25), (FastAttack, 2, 2), (Knockback, 0, 0), (Mana, 20, 20), (LifeCurse, 20, 20)]),
+        (name: "Bovine Plate", base: "bovine", level: 1, value: 400, hellfire: true, powers: [(SetArmor, 150, 150), (Indestructible, 0, 0), (LightRadius, 5, 5), (AllResists, 30, 30), (ManaCurse, 50, 50)]),
+        (name: "The Rift Bow", base: "shortbow", level: 1, value: 1800, powers: [(RandomArrowSpeed, 0, 0), (DamageAdded, 2, 2), (DexterityCurse, 3, 3)]),
+        (name: "The Needler", base: "shortbow", level: 2, value: 8900, powers: [(ToHit, 50, 50), (SetDamage, 1, 3), (FastAttack, 2, 2), (Graphic, 158, 0)]),
+        (name: "The Celestial Bow", base: "longbow", level: 2, value: 1200, powers: [(NoStrengthNeeded, 0, 0), (DamageAdded, 2, 2), (SetArmor, 5, 5), (Graphic, 133, 0)]),
+        (name: "Deadly Hunter", base: "compbow", level: 3, value: 8750, powers: [(TripleDamageVsDemons, 10, 10), (ToHit, 20, 20), (MagicCurse, 5, 5), (Graphic, 108, 0)]),
+        (name: "Bow of the Dead", base: "compbow", level: 5, value: 2500, powers: [(ToHit, 10, 10), (Dexterity, 4, 4), (VitalityCurse, 3, 3), (LightRadiusCurse, 2, 2), (SetDurability, 30, 30), (Graphic, 108, 0)]),
+        (name: "The Blackoak Bow", base: "longbow", level: 5, value: 2500, powers: [(Dexterity, 10, 10), (VitalityCurse, 10, 10), (DamagePercent, 50, 50), (LightRadiusCurse, 1, 1)]),
+        (name: "Flamedart", base: "huntbow", level: 10, value: 14250, powers: [(FireArrows, 0, 0), (FireDamage, 1, 6), (ToHit, 20, 20), (FireResist, 40, 40)]),
+        (name: "Fleshstinger", base: "longbow", level: 13, value: 16500, powers: [(Dexterity, 15, 15), (ToHit, 40, 40), (DamagePercent, 80, 80), (Durability, 6, 6)]),
+        (name: "Windforce", base: "warbow", level: 17, value: 37750, powers: [(Strength, 5, 5), (DamagePercent, 200, 200), (Knockback, 0, 0), (Graphic, 164, 0)]),
+        (name: "Eaglehorn", base: "battlebow", level: 26, value: 42500, powers: [(Dexterity, 20, 20), (ToHit, 50, 50), (DamagePercent, 100, 100), (Indestructible, 0, 0), (Graphic, 108, 0)]),
+        (name: "Gonnagal's Dirk", base: "dagger", level: 1, value: 7040, powers: [(DexterityCurse, 5, 5), (DamageAdded, 4, 4), (FastAttack, 2, 2), (FireResist, 25, 25), (Graphic, 54, 0)]),
+        (name: "The Defender", base: "sabre", level: 1, value: 2000, powers: [(SetArmor, 5, 5), (Vitality, 5, 5), (ToHitCurse, 5, 5)]),
+        (name: "Gryphon's Claw", base: "falchion", level: 1, value: 1000, powers: [(DamagePercent, 100, 100), (MagicCurse, 2, 2), (DexterityCurse, 5, 5), (Graphic, 68, 0)]),
+        (name: "Black Razor", base: "dagger", level: 1, value: 2000, powers: [(DamagePercent, 150, 150), (Vitality, 2, 2), (SetDurability, 5, 5), (Graphic, 53, 0)]),
+        (name: "Gibbous Moon", base: "broadswr", level: 2, value: 6660, powers: [(AllAttributes, 2, 2), (DamagePercent, 25, 25), (Mana, 15, 15), (LightRadiusCurse, 3, 3)]),
+        (name: "Ice Shank", base: "longswr", level: 3, value: 5250, powers: [(FireResist, 40, 40), (SetDurability, 15, 15), (Strength, 5, 10)]),
+        (name: "The Executioner's Blade", base: "falchion", level: 3, value: 7080, powers: [(DamagePercent, 150, 150), (LifeCurse, 10, 10), (LightRadiusCurse, 1, 1), (Durability, 200, 200), (Graphic, 58, 0)]),
+        (name: "The Bonesaw", base: "claymore", level: 6, value: 4400, powers: [(DamageAdded, 10, 10), (Strength, 10, 10), (MagicCurse, 5, 5), (DexterityCurse, 5, 5), (Life, 10, 10), (ManaCurse, 10, 10)]),
+        (name: "Shadowhawk", base: "broadswr", level: 8, value: 13750, powers: [(LightRadiusCurse, 2, 2), (StealLife, 5, 5), (ToHit, 15, 15), (AllResists, 5, 5)]),
+        (name: "Wizardspike", base: "dagger", level: 11, value: 12920, powers: [(Magic, 15, 15), (Mana, 35, 35), (ToHit, 25, 25), (AllResists, 15, 15), (Graphic, 50, 0)]),
+        (name: "Lightsabre", base: "sabre", level: 13, value: 19150, powers: [(LightRadius, 2, 2), (LightningDamage, 1, 10), (ToHit, 20, 20), (LightningResist, 50, 50)]),
+        (name: "The Falcon's Talon", base: "scimitar", level: 15, value: 7867, powers: [(FastAttack, 4, 4), (ToHit, 20, 20), (DamagePercentCurse, 33, 33), (Dexterity, 10, 10), (Graphic, 68, 0)]),
+        (name: "Inferno", base: "longswr", level: 17, value: 34600, powers: [(FireDamage, 2, 12), (LightRadius, 3, 3), (Mana, 20, 20), (FireResist, 80, 80)]),
+        (name: "Doombringer", base: "bastardswr", level: 19, value: 18250, powers: [(ToHit, 25, 25), (DamagePercent, 250, 250), (AllAttributesCurse, 5, 5), (LifeCurse, 25, 25), (LightRadiusCurse, 2, 2)]),
+        (name: "The Grizzly", base: "twohandswr", level: 23, value: 50000, powers: [(Strength, 20, 20), (VitalityCurse, 5, 5), (DamagePercent, 200, 200), (Knockback, 0, 0), (Durability, 100, 100), (Graphic, 160, 0)]),
+        (name: "The Grandfather", base: "greatswr", level: 27, value: 119800, powers: [(OneHanded, 0, 0), (AllAttributes, 5, 5), (ToHit, 20, 20), (DamagePercent, 70, 70), (Life, 20, 20), (Graphic, 161, 0)]),
+        (name: "The Mangler", base: "largeaxe", level: 2, value: 2850, powers: [(DamagePercent, 200, 200), (DexterityCurse, 5, 5), (MagicCurse, 5, 5), (ManaCurse, 10, 10), (Graphic, 144, 0)]),
+        (name: "Sharp Beak", base: "largeaxe", level: 2, value: 2850, powers: [(Life, 20, 20), (MagicCurse, 10, 10), (ManaCurse, 10, 10), (Graphic, 143, 0)]),
+        (name: "BloodSlayer", base: "broadaxe", level: 3, value: 2500, powers: [(DamagePercent, 100, 100), (TripleDamageVsDemons, 50, 50), (AllAttributesCurse, 5, 5), (SpellLevels, -1, -1), (Graphic, 144, 0)]),
+        (name: "The Celestial Axe", base: "battleaxe", level: 4, value: 14100, powers: [(NoStrengthNeeded, 0, 0), (ToHit, 15, 15), (Life, 15, 15), (StrengthCurse, 15, 15)]),
+        (name: "Wicked Axe", base: "largeaxe", level: 5, value: 31150, powers: [(ToHit, 30, 30), (Dexterity, 10, 10), (VitalityCurse, 10, 10), (DamageTaken, 1, 6), (Indestructible, 0, 0), (Graphic, 143, 0)]),
+        (name: "Stonecleaver", base: "broadaxe", level: 7, value: 23900, powers: [(Life, 30, 30), (ToHit, 20, 20), (DamagePercent, 50, 50), (LightningResist, 40, 40), (Graphic, 104, 0)]),
+        (name: "Aguinara's Hatchet", base: "smallaxe", level: 12, value: 24800, powers: [(SpellLevels, 1, 1), (Magic, 10, 10), (MagicResist, 80, 80)]),
+        (name: "Hellslayer", base: "battleaxe", level: 15, value: 26200, powers: [(Strength, 8, 8), (Vitality, 8, 8), (DamagePercent, 100, 100), (Life, 25, 25), (ManaCurse, 25, 25)]),
+        (name: "Messerschmidt's Reaver", base: "greataxe", level: 25, value: 58000, powers: [(DamagePercent, 200, 200), (DamageAdded, 15, 15), (AllAttributes, 5, 5), (LifeCurse, 50, 50), (FireDamage, 2, 12), (Graphic, 163, 0)]),
+        (name: "Crackrust", base: "mace", level: 1, value: 11375, powers: [(AllAttributes, 2, 2), (Indestructible, 0, 0), (AllResists, 15, 15), (DamagePercent, 50, 50), (SpellLevels, -1, -1)]),
+        (name: "Hammer of Jholm", base: "maul", level: 1, value: 8700, powers: [(DamagePercent, 4, 10), (Indestructible, 0, 0), (Strength, 3, 3), (ToHit, 15, 15)]),
+        (name: "Civerb's Cudgel", base: "mace", level: 1, value: 2000, powers: [(TripleDamageVsDemons, 35, 35), (DexterityCurse, 5, 5), (MagicCurse, 2, 2)]),
+        (name: "The Celestial Star", base: "flail", level: 2, value: 7810, powers: [(NoStrengthNeeded, 0, 0), (LightRadius, 2, 2), (DamageAdded, 10, 10), (ArmorCurse, 8, 8), (Graphic, 131, 0)]),
+        (name: "Baranar's Star", base: "mornstar", level: 5, value: 6850, powers: [(ToHit, 12, 12), (DamagePercent, 80, 80), (FastAttack, 1, 1), (Vitality, 4, 4), (DexterityCurse, 4, 4), (SetDurability, 60, 60)]),
+        (name: "Gnarled Root", base: "spikclub", level: 9, value: 9820, powers: [(ToHit, 20, 20), (DamagePercent, 300, 300), (Dexterity, 10, 10), (Magic, 5, 5), (AllResists, 10, 10), (ArmorCurse, 10, 10)]),
+        (name: "The Cranium Basher", base: "maul", level: 12, value: 36500, powers: [(DamageAdded, 20, 20), (Strength, 15, 15), (Indestructible, 0, 0), (ManaCurse, 150, 150), (AllResists, 5, 5), (Graphic, 122, 0)]),
+        (name: "Schaefer's Hammer", base: "warhammer", level: 16, value: 56125, powers: [(DamagePercentCurse, 100, 100), (LightningDamage, 1, 50), (Life, 50, 50), (ToHit, 30, 30), (LightningResist, 80, 80), (LightRadius, 1, 1)]),
+        (name: "Dreamflange", base: "mace", level: 26, value: 26450, powers: [(Magic, 30, 30), (Mana, 50, 50), (MagicResist, 50, 50), (LightRadius, 2, 2), (SpellLevels, 1, 1)]),
+        (name: "Staff of Shadows", base: "longstaff", level: 2, value: 1250, powers: [(MagicCurse, 10, 10), (ToHit, 10, 10), (DamagePercent, 60, 60), (LightRadiusCurse, 2, 2), (FastAttack, 1, 1)]),
+        (name: "Immolator", base: "longstaff", level: 4, value: 3900, powers: [(FireResist, 20, 20), (FireDamage, 4, 4), (Mana, 10, 10), (VitalityCurse, 5, 5)]),
+        (name: "Storm Spire", base: "warstaff", level: 8, value: 22500, powers: [(LightningResist, 50, 50), (LightningDamage, 2, 8), (Strength, 10, 10), (MagicCurse, 10, 10)]),
+        (name: "Gleamsong", base: "shortstaff", level: 8, value: 6520, powers: [(Mana, 25, 25), (StrengthCurse, 3, 3), (VitalityCurse, 3, 3), (Spell, 10, 76)]),
+        (name: "Thundercall", base: "compstaff", level: 14, value: 22250, powers: [(ToHit, 35, 35), (LightningDamage, 1, 10), (Spell, 3, 76), (LightningResist, 30, 30), (LightRadius, 2, 2)]),
+        (name: "The Protector", base: "shortstaff", level: 16, value: 17240, powers: [(Vitality, 5, 5), (DamageTaken, 5, 5), (SetArmor, 40, 40), (Spell, 2, 86), (Thorns, 1, 3), (Graphic, 162, 0)]),
+        (name: "Naj's Puzzler", base: "longstaff", level: 18, value: 34000, powers: [(Magic, 20, 20), (Dexterity, 10, 10), (AllResists, 20, 20), (Spell, 23, 57), (LifeCurse, 25, 25)]),
+        (name: "Mindcry", base: "quarstaff", level: 20, value: 41500, powers: [(Magic, 15, 15), (Spell, 13, 69), (AllResists, 15, 15), (SpellLevels, 1, 1)]),
+        (name: "Rod of Onan", base: "warstaff", level: 22, value: 44167, powers: [(Spell, 21, 50), (DamagePercent, 100, 100), (AllAttributes, 5, 5)]),
+        (name: "Helm of Spirits", base: "helm", level: 1, value: 7525, powers: [(StealLife, 5, 5), (Graphic, 77, 0)]),
+        (name: "Thinking Cap", base: "skullcap", level: 6, value: 2020, powers: [(Mana, 30, 30), (SpellLevels, 2, 2), (AllResists, 20, 20), (SetDurability, 1, 1), (Graphic, 93, 0)]),
+        (name: "OverLord's Helm", base: "helm", level: 7, value: 12500, powers: [(Strength, 20, 20), (Dexterity, 15, 15), (Vitality, 5, 5), (MagicCurse, 20, 20), (SetDurability, 15, 15), (Graphic, 99, 0)]),
+        (name: "Fool's Crest", base: "helm", level: 12, value: 10150, powers: [(AllAttributesCurse, 4, 4), (Life, 100, 100), (DamageTakenCurse, 1, 6), (Thorns, 1, 3), (Graphic, 80, 0)]),
+        (name: "Gotterdamerung", base: "greathelm", level: 21, value: 54900, powers: [(AllAttributes, 20, 20), (SetArmor, 60, 60), (DamageTaken, 4, 4), (ZeroResists, 0, 0), (LightRadiusCurse, 4, 4), (Graphic, 85, 0)]),
+        (name: "Royal Circlet", base: "crown", level: 27, value: 24875, powers: [(AllAttributes, 10, 10), (Mana, 40, 40), (SetArmor, 40, 40), (LightRadius, 1, 1), (Graphic, 79, 0)]),
+        (name: "Torn Flesh of Souls", base: "rags", level: 2, value: 4825, powers: [(SetArmor, 8, 8), (Vitality, 10, 10), (DamageTaken, 1, 1), (Indestructible, 0, 0), (Graphic, 92, 0)]),
+        (name: "The Gladiator's Bane", base: "studarmor", level: 6, value: 3450, powers: [(SetArmor, 25, 25), (DamageTaken, 2, 2), (Durability, 200, 200), (AllAttributesCurse, 3, 3)]),
+        (name: "The Rainbow Cloak", base: "cloak", level: 2, value: 4900, powers: [(SetArmor, 10, 10), (AllAttributes, 1, 1), (AllResists, 10, 10), (Life, 5, 5), (Durability, 50, 50), (Graphic, 138, 0)]),
+        (name: "Leather of Aut", base: "leatharmor", level: 4, value: 10550, powers: [(SetArmor, 15, 15), (Strength, 5, 5), (MagicCurse, 5, 5), (Dexterity, 5, 5), (Indestructible, 0, 0)]),
+        (name: "Wisdom's Wrap", base: "robe", level: 5, value: 6200, powers: [(Magic, 5, 5), (Mana, 10, 10), (LightningResist, 25, 25), (SetArmor, 15, 15), (DamageTaken, 1, 1), (Graphic, 138, 0)]),
+        (name: "Sparking Mail", base: "chainmail", level: 9, value: 15750, powers: [(SetArmor, 30, 30), (LightningDamage, 1, 10)]),
+        (name: "Scavenger Carapace", base: "breastplate", level: 13, value: 14000, powers: [(DamageTaken, 15, 15), (ArmorCurse, 30, 30), (Dexterity, 5, 5), (LightningResist, 40, 40)]),
+        (name: "Nightscape", base: "cape", level: 16, value: 11600, powers: [(FastHitRecovery, 2, 2), (LightRadiusCurse, 4, 4), (SetArmor, 15, 15), (Dexterity, 3, 3), (AllResists, 20, 20), (Graphic, 138, 0)]),
+        (name: "Naj's Light Plate", base: "platemail", level: 19, value: 78700, powers: [(NoStrengthNeeded, 0, 0), (Magic, 5, 5), (Mana, 20, 20), (AllResists, 20, 20), (SpellLevels, 1, 1), (Graphic, 159, 0)]),
+        (name: "Demonspike Coat", base: "fullplate", level: 25, value: 251175, powers: [(SetArmor, 100, 100), (DamageTaken, 6, 6), (Strength, 10, 10), (Indestructible, 0, 0), (FireResist, 50, 50)]),
+        (name: "The Deflector", base: "buckler", level: 1, value: 1500, powers: [(SetArmor, 7, 7), (AllResists, 10, 10), (DamagePercentCurse, 20, 20), (ToHitCurse, 5, 5), (Graphic, 83, 0)]),
+        (name: "Split Skull Shield", base: "buckler", level: 1, value: 2025, powers: [(SetArmor, 10, 10), (Life, 10, 10), (Strength, 2, 2), (LightRadiusCurse, 1, 1), (SetDurability, 15, 15), (Graphic, 116, 0)]),
+        (name: "Dragon's Breach", base: "kiteshield", level: 2, value: 19200, powers: [(FireResist, 25, 25), (Strength, 5, 5), (SetArmor, 20, 20), (MagicCurse, 5, 5), (Indestructible, 0, 0), (Graphic, 117, 0)]),
+        (name: "Blackoak Shield", base: "smallshield", level: 4, value: 5725, powers: [(Dexterity, 10, 10), (VitalityCurse, 10, 10), (SetArmor, 18, 18), (LightRadiusCurse, 1, 1), (Durability, 150, 150), (Graphic, 146, 0)]),
+        (name: "Holy Defender", base: "largeshield", level: 10, value: 13800, powers: [(SetArmor, 15, 15), (DamageTaken, 2, 2), (FireResist, 20, 20), (Durability, 200, 200), (FastBlock, 1, 1), (Graphic, 146, 0)]),
+        (name: "Stormshield", base: "gothshield", level: 24, value: 49000, powers: [(SetArmor, 40, 40), (DamageTakenCurse, 4, 4), (Strength, 10, 10), (Indestructible, 0, 0), (FastBlock, 1, 1), (Graphic, 148, 0)]),
+        (name: "Bramble", base: "ring", level: 1, value: 1000, powers: [(AllAttributesCurse, 2, 2), (DamageAdded, 3, 3), (Mana, 10, 10), (Graphic, 9, 0)]),
+        (name: "Ring of Regha", base: "ring", level: 1, value: 4175, powers: [(Magic, 10, 10), (MagicResist, 10, 10), (LightRadius, 1, 1), (StrengthCurse, 3, 3), (DexterityCurse, 3, 3), (Graphic, 11, 0)]),
+        (name: "The Bleeder", base: "ring", level: 2, value: 8500, powers: [(MagicResist, 20, 20), (Mana, 30, 30), (LifeCurse, 10, 10), (Graphic, 8, 0)]),
+        (name: "Constricting Ring", base: "ring", level: 5, value: 62000, powers: [(AllResists, 75, 75), (DrainLife, 0, 0), (Graphic, 14, 0)]),
+        (name: "Ring of Engagement", base: "ring", level: 11, value: 12476, powers: [(DamageTaken, 1, 2), (Thorns, 1, 3), (SetArmor, 5, 5), (ArmorPiercing, 4, 12), (Graphic, 13, 0)]),
+        (name: "Giant's Knuckle", base: "ring", level: 8, value: 8000, hellfire: true, powers: [(Strength, 60, 60), (DexterityCurse, 30, 30), (Graphic, 179, 0)]),
+        (name: "Mercurial Ring", base: "ring", level: 8, value: 8000, hellfire: true, powers: [(Dexterity, 60, 60), (StrengthCurse, 30, 30), (Graphic, 176, 0)]),
+        (name: "Xorine's Ring", base: "ring", level: 8, value: 8000, hellfire: true, powers: [(Magic, 60, 60), (StrengthCurse, 30, 30), (Graphic, 168, 0)]),
+        (name: "Karik's Ring", base: "ring", level: 8, value: 8000, hellfire: true, powers: [(Vitality, 60, 60), (MagicCurse, 30, 30), (Graphic, 173, 0)]),
+        (name: "Ring of Magma", base: "ring", level: 8, value: 8000, hellfire: true, powers: [(FireResist, 60, 60), (LightningResistCurse, 30, 30), (MagicResistCurse, 30, 30), (Graphic, 184, 0)]),
+        (name: "Ring of the Mystics", base: "ring", level: 8, value: 8000, hellfire: true, powers: [(MagicResist, 60, 60), (FireResistCurse, 30, 30), (LightningResistCurse, 30, 30), (Graphic, 181, 0)]),
+        (name: "Ring of Thunder", base: "ring", level: 8, value: 8000, hellfire: true, powers: [(LightningResist, 60, 60), (FireResistCurse, 30, 30), (MagicResistCurse, 30, 30), (Graphic, 177, 0)]),
+        (name: "Amulet of Warding", base: "amulet", level: 12, value: 30000, hellfire: true, powers: [(AllResists, 40, 40), (LifeCurse, 100, 100), (Graphic, 170, 0)]),
+        (name: "Gnat Sting", base: "huntbow", level: 15, value: 30000, hellfire: true, powers: [(MoreArrows, 3, 3), (SetDamage, 1, 2), (FastAttack, 1, 1), (Indestructible, 0, 0), (Graphic, 210, 0)]),
+        (name: "Flambeau", base: "compbow", level: 11, value: 30000, hellfire: true, powers: [(FireballArrows, 15, 20), (SetDamage, 0, 0), (Indestructible, 0, 0), (Graphic, 209, 0)]),
+        (name: "Armor of Gloom", base: "fullplate", level: 25, value: 200000, hellfire: true, powers: [(NoStrengthNeeded, 0, 0), (SetArmor, 225, 225), (ZeroResists, 0, 0), (LightRadiusCurse, 2, 2), (Graphic, 203, 0)]),
+        (name: "Blitzen", base: "compbow", level: 13, value: 30000, hellfire: true, powers: [(LightningBoltArrows, 10, 15), (SetDamage, 0, 0), (Indestructible, 0, 0), (Graphic, 219, 0)]),
+        (name: "Thunderclap", base: "warhammer", level: 13, value: 30000, hellfire: true, powers: [(ChargedBoltHits, 3, 6), (Strength, 20, 20), (LightningResist, 30, 30), (LightRadius, 2, 2), (Indestructible, 0, 0), (Graphic, 205, 0)]),
+        (name: "Shirotachi", base: "greatswr", level: 21, value: 36000, hellfire: true, powers: [(OneHanded, 0, 0), (FastAttack, 4, 4), (ArmorPiercing, 4, 12), (LightningDamage, 6, 6)]),
+        (name: "Eater of Souls", base: "twohandswr", level: 23, value: 42000, hellfire: true, powers: [(Indestructible, 0, 0), (Life, 50, 50), (StealLife, 5, 5), (StealMana, 5, 5), (DrainLife, 0, 0), (Graphic, 200, 0)]),
+        (name: "Diamondedge", base: "longswr", level: 17, value: 42000, hellfire: true, powers: [(SetDurability, 10, 10), (ToHit, 50, 50), (DamagePercent, 100, 100), (LightningResist, 50, 50), (SetArmor, 10, 10), (Graphic, 206, 0)]),
+        (name: "Bone Chain Armor", base: "chainmail", level: 13, value: 36000, hellfire: true, powers: [(SetArmor, 40, 40), (ArmorVsUndead, 0, 0), (Graphic, 204, 0)]),
+        (name: "Demon Plate Armor", base: "fullplate", level: 25, value: 80000, hellfire: true, powers: [(SetArmor, 80, 80), (ArmorVsDemons, 0, 0), (Graphic, 225, 0)]),
+        (name: "Acolyte's Amulet", base: "amulet", level: 10, value: 10000, hellfire: true, powers: [(ManaToLife, 50, 50), (Graphic, 183, 0)]),
+        (name: "Gladiator's Ring", base: "ring", level: 10, value: 10000, hellfire: true, powers: [(LifeToMana, 40, 40), (Graphic, 186, 0)]),
+    ],
+)

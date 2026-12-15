@@ -1,0 +1,33 @@
+// Diablo's sixteen quests and Hellfire's eight, in the original order. The levels are the
+// original game's. See docs/mechanics/quests.md. Read by
+// crates/core/src/quest.rs.
+//
+// level:  the dungeon level the quest takes place on
+// line:   what the quest log repeats when the quest is clicked: a line of
+//         data/speech.ron, usually the one that gave the hero the quest
+[
+    (id: "magic_rock", name: "The Magic Rock", level: 5, line: "infra5"),
+    (id: "black_mushroom", name: "Black Mushroom", level: 9, line: "mush8"),
+    (id: "gharbad", name: "Gharbad the Weak", level: 4, line: "garbud1"),
+    (id: "zhar", name: "Zhar the Mad", level: 8, line: "zhar1"),
+    (id: "lachdanan", name: "Lachdanan", level: 14, line: "veil9"),
+    (id: "diablo", name: "Diablo", level: 15, line: "vile3"),
+    (id: "butcher", name: "The Butcher", level: 2, line: "butch9"),
+    (id: "ogdens_sign", name: "Ogden's Sign", level: 4, line: "banner2"),
+    (id: "halls_of_the_blind", name: "Halls of the Blind", level: 7, line: "blinding"),
+    (id: "valor", name: "Valor", level: 5, line: "bloody"),
+    (id: "anvil_of_fury", name: "Anvil of Fury", level: 10, line: "anvil5"),
+    (id: "warlord_of_blood", name: "Warlord of Blood", level: 13, line: "bloodwar"),
+    (id: "king_leoric", name: "The Curse of King Leoric", level: 3, line: "king2"),
+    (id: "poisoned_water", name: "Poisoned Water Supply", level: 2, line: "poison3"),
+    (id: "chamber_of_bone", name: "The Chamber of Bone", level: 6, line: "boner"),
+    (id: "lazarus", name: "Archbishop Lazarus", level: 15, line: "vile1"),
+    (id: "grave_matters", name: "Grave Matters", level: 17, line: "grave7"),
+    (id: "farmers_orchard", name: "Farmer's Orchard", level: 9, line: "farmer1"),
+    (id: "little_girl", name: "Little Girl", level: 17, line: "girl2"),
+    (id: "wandering_trader", name: "Wandering Trader", level: 19, line: "trader"),
+    (id: "defiler", name: "The Defiler", level: 17, line: "defiler1"),
+    (id: "na_krul", name: "Na-Krul", level: 21, line: "nakrul1"),
+    (id: "cornerstone", name: "Cornerstone of the World", level: 21, line: "cornstn"),
+    (id: "jersey", name: "The Jersey's Jersey", level: 9, line: "jersey4"),
+]

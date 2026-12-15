@@ -1,0 +1,52 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/mpq",
+    "crates/formats",
+    "crates/assets",
+    "crates/core",
+    "crates/render",
+    "crates/audio",
+    "crates/ui",
+    "crates/net",
+    "crates/game",
+    "tools/mpq-tool",
+    "tools/asset-viewer",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE.md"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+d1-mpq = { path = "crates/mpq" }
+d1-assets = { path = "crates/assets" }
+d1-formats = { path = "crates/formats" }
+d1-render = { path = "crates/render" }
+d1-core = { path = "crates/core" }
+d1-audio = { path = "crates/audio" }
+d1-ui = { path = "crates/ui" }
+d1-net = { path = "crates/net" }
+log = "0.4.35"
+
+[profile.release]
+# Says in crash reports which lines of the code it was. It goes into a file
+# beside the program, which doesn't get bigger.
+debug = "line-tables-only"
+
+[profile.dev]
+# Asset decoding is slow without optimizations; keep our code debuggable
+# but optimize dependencies.
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

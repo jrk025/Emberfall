@@ -1,0 +1,11 @@
+[package]
+name = "d1-mpq"
+description = "Reader for Blizzard MPQ archives as used by Diablo 1"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

@@ -1,0 +1,19 @@
+[package]
+name = "d1-asset-viewer"
+description = "Browse Diablo's sprites and images with their palettes and animations"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+d1-mpq.workspace = true
+d1-formats.workspace = true
+d1-render.workspace = true
+winit = "0.30.13"
+
+[[bin]]
+name = "asset-viewer"
+path = "src/main.rs"
