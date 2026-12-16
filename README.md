@@ -8,6 +8,8 @@
 > Entertainment, GOG, or the DevilutionX project. You need your own copy of
 > the game.
 
+# Discord server: https://discord.com/invite/6VZvaekayf
+
 # What is Emberfall
 
 Emberfall plays **Diablo** (1996) and its expansion **Hellfire** with a new
