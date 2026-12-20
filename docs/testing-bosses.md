@@ -10,7 +10,7 @@ first, as in the original: King Leoric (levers and crosses), the Warlord of
 Blood (read the book in front of his room) and Diablo (levers).
 
 Add `--only-bosses` to take every other monster away: only the bosses (the
-unique monsters) are left on the level, also on the levels you go to next.
+unique monsters and Diablo) are left on the level, also on the levels you go to next.
 
 Your saved heroes are not touched: each command starts a new hero. To be
 immortal with a saved hero, start the game with only `.\Emberfall.exe --immortal` and

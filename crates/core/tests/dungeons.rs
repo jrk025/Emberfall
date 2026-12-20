@@ -1,7 +1,7 @@
 //! Golden test: generate dungeon levels, build them with the real tile data
 //! from `DIABDAT.MPQ`, and check they're playable: both stairs exist, the
 //! player arrives on open floor and can walk from one set of stairs to the
-//! other. Skipped when the archive is missing (e.g. on CI).
+//! other. Skipped when the archive is missing (for example on CI).
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -312,6 +312,32 @@ fn take_stairs(assets: &mut Assets, world: &mut World, which: Stairs, seed: u64)
     next.clear_monsters();
     next.open_all_doors();
     next
+}
+
+#[test]
+fn the_stash_stands_on_the_town_square() {
+    let Some(mut assets) = open() else { return };
+    let mut world = World::load(&mut assets, Area::Town, Arrival::Start, 7).unwrap();
+    let stash = world
+        .objects
+        .iter()
+        .find(|o| o.what == What::Stash)
+        .unwrap();
+    let square = stash.square;
+    println!("the stash is on {square:?}");
+    // On the town square by the fountain, where the owner wanted it.
+    let near = (57, 67);
+    let far = (square.0 - near.0).abs().max((square.1 - near.1).abs());
+    assert!(far <= 1, "{square:?} is not at {near:?}");
+    // The hero can walk up to it.
+    let index = world
+        .objects
+        .iter()
+        .position(|o| o.what == What::Stash)
+        .unwrap();
+    world.operate(index);
+    let opened = (0..300).any(|_| world.tick() == Some(WorldEvent::OpenStash));
+    assert!(opened);
 }
 
 #[test]
@@ -1110,4 +1136,127 @@ fn pull(world: &mut World, index: usize) {
         }
     }
     panic!("lever {index} not pulled");
+}
+
+/// True if walking from `from` gets next to `to` (or onto it).
+fn reaches(terrain: &impl Terrain, from: GridPos, to: GridPos) -> bool {
+    let end = find_path(terrain, from, to).into_iter().fold(from, step);
+    (end.0 - to.0).abs().max((end.1 - to.1).abs()) <= 1
+}
+
+#[test]
+fn the_grave_keeper_waits_in_the_graveyard_of_both_towns() {
+    use d1_core::world::{FROM_THE_PIT, GRAVE_KEEPER};
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    for hellfire in [false, true] {
+        let assets = if hellfire {
+            Assets::open_hellfire(&dir)
+        } else {
+            Assets::open(&dir)
+        };
+        let Ok(mut assets) = assets else { return };
+        let world = World::load(&mut assets, Area::Town, Arrival::Start, 7).unwrap();
+        let keeper = world
+            .towners
+            .iter()
+            .position(|t| t.data.name == "Grave Keeper");
+        let keeper = keeper.expect("in town");
+        assert_eq!(world.towners[keeper].data.square, GRAVE_KEEPER);
+        assert!(!world.map.level.flags(GRAVE_KEEPER).solid());
+        // The hero comes back before him, and can walk up to him from there.
+        assert!(
+            world.map.walkable(FROM_THE_PIT),
+            "{FROM_THE_PIT:?} hellfire {hellfire}"
+        );
+        let beside = step(GRAVE_KEEPER, Direction::South);
+        assert!(reaches(&world.map, FROM_THE_PIT, beside));
+        // His picture is the zombie's standing one: 8 ways, 11 frames.
+        let zombie = assets.animation(&world.towners[keeper].data.sprite, Some(128));
+        let zombie = zombie.unwrap();
+        assert_eq!(zombie.groups.len(), 8);
+        assert!(zombie.groups.iter().all(|g| g.len() == 11));
+    }
+}
+
+#[test]
+fn the_pit_is_a_closed_room_where_waves_come() {
+    use d1_core::world::Pit;
+    let Some(mut assets) = open() else { return };
+    let mut world = World::load(&mut assets, Area::Pit, Arrival::Start, 3).unwrap();
+    let start = world.player.square();
+    assert!(world.map.walkable(start));
+    // The way out opens on open floor the hero can walk to.
+    let way_out = d1_core::dungeon::pit::passage();
+    assert!(world.map.walkable(way_out));
+    assert!(reaches(&world.map, start, way_out));
+    assert!(world.stairs.is_empty() && world.towners.is_empty());
+    // The first wave comes after the rest, around the hero.
+    let came = (0..400).any(|_| world.tick() == Some(WorldEvent::WaveBegins));
+    assert!(came);
+    assert_eq!(world.pit.map(|p| p.wave), Some(1));
+    assert!(!world.monsters.is_empty());
+    // Every monster can reach the hero: the room is one open hall.
+    for (_, m) in world.monsters.iter() {
+        assert!(reaches(&world.map, m.square, start), "{:?}", m.square);
+    }
+    // No square of the room leads out.
+    for y in 0..GRID_SIZE as i32 {
+        for x in 0..GRID_SIZE as i32 {
+            assert_eq!(world.way_out((x, y)), None);
+        }
+    }
+    assert_eq!(Pit::depth_of(1), 1);
+}
+
+#[test]
+fn the_test_start_puts_the_hero_next_to_diablo() {
+    for hellfire in [false, true] {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let assets = if hellfire {
+            Assets::open_hellfire(&dir)
+        } else {
+            Assets::open(&dir)
+        };
+        let Ok(mut assets) = assets else { return };
+        let quests = Quests::new(9).of_hellfire(hellfire);
+        let deepest = Area::Dungeon(dungeon::DIABLO_DEPTH);
+        let mut world = World::load_with(&mut assets, deepest, Arrival::Start, 9, &quests).unwrap();
+        world.keep_only_bosses();
+        world.start_beside_boss();
+        let diablo = world
+            .monsters
+            .iter()
+            .find(|(_, m)| m.data().id == d1_core::monster::DIABLO)
+            .map(|(_, m)| m.square)
+            .expect("Diablo is there");
+        let hero = world.player.square();
+        assert!((hero.0 - diablo.0).abs().max((hero.1 - diablo.1).abs()) <= 4);
+        assert!(reaches(&world.map, hero, diablo), "hellfire {hellfire}");
+    }
+}
+
+#[test]
+fn the_hardest_games_play_on_the_deepest_levels() {
+    let Some(mut assets) = open() else { return };
+    let mut quests = Quests::every();
+    for difficulty in [
+        d1_core::difficulty::Difficulty::Torment,
+        d1_core::difficulty::Difficulty::Inferno,
+    ] {
+        quests.difficulty = difficulty;
+        for depth in [4, 12, 16] {
+            let area = Area::Dungeon(depth);
+            let mut world =
+                World::load_with(&mut assets, area, Arrival::Start, 7, &quests).unwrap();
+            world.player.stats.immortal = true;
+            assert!(world.monsters.iter().count() > 0, "{depth}");
+            for (_, m) in world.monsters.iter() {
+                assert!(m.life > 0 && m.max_life >= m.life, "{depth}");
+                assert!(m.exp() > 0, "{depth}");
+            }
+            for _ in 0..600 {
+                world.tick();
+            }
+        }
+    }
 }

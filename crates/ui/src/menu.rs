@@ -10,6 +10,7 @@ use std::sync::Arc;
 use d1_assets::Assets;
 use d1_core::character::Class;
 use d1_core::difficulty::Difficulty;
+use d1_core::rules::Rules;
 use d1_formats::Palette;
 use d1_render::{Gpu, Shade, SpriteBatch, SpriteHandle, SpriteRenderer};
 
@@ -96,9 +97,33 @@ const SCROLL_BACK: u32 = 67;
 /// What to do with a saved game.
 const SAVED_LINES: [&str; 2] = ["LOAD GAME", "NEW GAME"];
 /// How hard a new game is, in the order of [`Difficulty::ALL`].
-const DIFFICULTY_LINES: [&str; 3] = ["NORMAL", "NIGHTMARE", "HELL"];
+const DIFFICULTY_LINES: [&str; 5] = ["NORMAL", "NIGHTMARE", "HELL", "TORMENT", "INFERNO"];
+/// The difficulties' lines: closer together, so five fit above OK.
+// Higher than the class lines, so all five fit inside the box (it ends at y 421).
+const DIFFICULTY_LINE: Rect = Rect(CLASS_LINE.0, 268.0, CLASS_LINE.2, 28.0);
+/// After Diablo: the window on the dark screen, and its two answers.
+const GO_ON_BOX: Rect = Rect(110.0, 130.0, 420.0, 230.0);
+const GO_ON_LINE: Rect = Rect(200.0, 282.0, 240.0, 34.0);
+/// How long the window takes to fade in (seconds).
+const GO_ON_FADE: f32 = 1.0;
+
+/// How many rules can be picked (BEGIN comes below them).
+const RULE_LINES: usize = 3;
+/// The choices for a new single player hero.
+const MODE_LINES: [&str; 2] = ["NORMAL", "HARDCORE"];
+/// Where "HARDCORE" and the difficulty are drawn: centered below VITALITY, inside the stats box
+/// (which ends at y 462).
+const HARDCORE_AT: [f32; 2] = [120.0, 439.0];
+/// The note shown under the choices when HARDCORE is marked.
+const HARDCORE_NOTE: [&str; 2] = ["SAVED ONLY IN TOWN.", "ONE DEATH ENDS THE HERO."];
 /// How to play with others.
 const TOGETHER_LINES: [&str; 2] = ["HOST GAME", "JOIN GAME"];
+/// At most this many found games are listed. With "ENTER ADDRESS" below
+/// them, 4 lines fill the box.
+const MAX_FOUND: usize = 3;
+const ENTER_ADDRESS: &str = "ENTER ADDRESS";
+/// The row (y) of the marked game's details, above the list.
+const FOUND_ABOUT: f32 = 256.0;
 /// The longest address, and what it may be made of; without a keyboard it
 /// is chosen in this order.
 const MAX_ADDRESS: usize = 40;
@@ -158,10 +183,18 @@ pub enum Screen {
     Class,
     /// New hero: what name?
     Name,
+    /// New hero playing alone: normal or hardcore?
+    Mode,
     /// A new game: how hard?
     Difficulty,
+    /// A new game played alone: which twists (our own)?
+    Rules,
+    /// Diablo is dead: go on to the next difficulty with the same hero?
+    GoOn,
     /// Multi player: host a game or join one?
     Together,
+    /// Join game: the games found on the home network, and "enter address".
+    Games,
     /// The address of the game to join.
     Address,
     /// Something to wait for, or to know.
@@ -197,6 +230,17 @@ pub enum HeroChoice {
     New(Class, String),
 }
 
+/// A game found on the home network, ready for the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundGame {
+    /// Where to join it.
+    pub address: String,
+    /// The host's hero.
+    pub hero: String,
+    /// One line of details, for example "LEVEL 7 WARRIOR, NIGHTMARE, 2 OF 4".
+    pub about: String,
+}
+
 /// A hero with a saved game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedHero {
@@ -216,6 +260,12 @@ pub struct HeroLooks {
     pub level: i32,
     /// Strength, magic, dexterity and vitality.
     pub stats: [i32; 4],
+    /// Saved only in town, and gone for good when they die.
+    pub hardcore: bool,
+    /// The hardest difficulty they have beaten Diablo on.
+    pub beaten: Option<Difficulty>,
+    /// The difficulty of their saved game (a new hero: none).
+    pub difficulty: Option<Difficulty>,
 }
 
 /// What a key or click did.
@@ -227,8 +277,8 @@ pub enum MenuEvent {
     Moved,
     /// Something was chosen: another screen is open.
     Chosen,
-    /// Start a game with this new hero.
-    Start(Class, String, Difficulty),
+    /// Start a game with this new hero; `true`: a hardcore one.
+    Start(Class, String, Difficulty, bool),
     /// Go on with the game in this file.
     Load(String),
     /// Begin a new game with the hero in this file.
@@ -280,11 +330,24 @@ pub struct Menu {
     class: usize,
     /// The marked difficulty.
     difficulty: usize,
+    /// The new hero is a hardcore one.
+    hardcore: bool,
+    /// The difficulty line under the mouse, if any (to tell why it is shut).
+    pointed: Option<usize>,
+    /// After Diablo: the hero's file and the difficulty they may go on to.
+    go_on: Option<(String, Difficulty)>,
+    /// The twists of the new game, and the marked line of the rules.
+    rules: Rules,
+    rule_line: usize,
     name: String,
     /// The player wants to play with others.
     together: bool,
     /// The address of the game to join.
     address: String,
+    /// The games found on the home network, and the marked line. The line
+    /// after the last game is "enter address".
+    found: Vec<FoundGame>,
+    found_line: usize,
     /// What [`Screen::Message`] says, whether it is something to wait for,
     /// and where it goes from there.
     message: String,
@@ -315,9 +378,16 @@ impl Menu {
             answer: 0,
             class: 0,
             difficulty: 0,
+            hardcore: false,
+            pointed: None,
+            go_on: None,
+            rules: Rules::default(),
+            rule_line: RULE_LINES,
             name: String::new(),
             together: false,
             address: String::new(),
+            found: Vec::new(),
+            found_line: 0,
             message: String::new(),
             waiting: false,
             after: Screen::Main,
@@ -421,6 +491,22 @@ impl Menu {
     /// Says in the corner that release `version` is out.
     pub fn set_update(&mut self, version: Option<String>) {
         self.update = version;
+    }
+
+    /// Sets the found games for [`Screen::Games`]. A marked game stays
+    /// marked. A marked "enter address" stays marked too, unless the list
+    /// was empty before.
+    pub fn set_found(&mut self, mut games: Vec<FoundGame>) {
+        games.truncate(MAX_FOUND);
+        let marked = self.found.get(self.found_line).map(|g| g.address.clone());
+        let had_games = !self.found.is_empty();
+        self.found = games;
+        self.found_line = match marked {
+            Some(address) => self.found.iter().position(|g| g.address == address),
+            None if had_games => Some(self.found.len()),
+            None => Some(0),
+        }
+        .unwrap_or(0);
     }
 
     /// Shows `message` while waiting, until the player gives up
@@ -564,8 +650,12 @@ impl Menu {
                     | Screen::Saved
                     | Screen::Class
                     | Screen::Name
+                    | Screen::Mode
                     | Screen::Difficulty
+                    | Screen::Rules
+                    | Screen::GoOn
                     | Screen::Together
+                    | Screen::Games
                     | Screen::Address
                     | Screen::Message
             )
@@ -574,6 +664,15 @@ impl Menu {
             self.changed = self.clock;
         }
         self.screen = screen;
+    }
+
+    /// The twists picked for the new game (none for one with others).
+    pub fn rules(&self) -> Rules {
+        if self.together {
+            Rules::default()
+        } else {
+            self.rules
+        }
     }
 
     /// The marked class.
@@ -612,12 +711,14 @@ impl Menu {
                 event
             }
             (Screen::Heroes, MenuKey::Delete) => self.ask_to_delete(),
-            (Screen::Saved | Screen::Delete | Screen::Together, MenuKey::Up) => {
-                step(&mut self.answer, 2, -1)
-            }
-            (Screen::Saved | Screen::Delete | Screen::Together, MenuKey::Down) => {
-                step(&mut self.answer, 2, 1)
-            }
+            (
+                Screen::Saved | Screen::Delete | Screen::Together | Screen::Mode | Screen::GoOn,
+                MenuKey::Up,
+            ) => step(&mut self.answer, 2, -1),
+            (
+                Screen::Saved | Screen::Delete | Screen::Together | Screen::Mode | Screen::GoOn,
+                MenuKey::Down,
+            ) => step(&mut self.answer, 2, 1),
             (Screen::Class, MenuKey::Up) => {
                 let classes = self.classes().len();
                 step(&mut self.class, classes, -1)
@@ -626,12 +727,18 @@ impl Menu {
                 let classes = self.classes().len();
                 step(&mut self.class, classes, 1)
             }
+            (Screen::Games, MenuKey::Up | MenuKey::Down) => {
+                let by = if key == MenuKey::Up { -1 } else { 1 };
+                step(&mut self.found_line, self.found.len() + 1, by)
+            }
             (Screen::Difficulty, MenuKey::Up) => {
                 step(&mut self.difficulty, Difficulty::ALL.len(), -1)
             }
             (Screen::Difficulty, MenuKey::Down) => {
                 step(&mut self.difficulty, Difficulty::ALL.len(), 1)
             }
+            (Screen::Rules, MenuKey::Up) => step(&mut self.rule_line, RULE_LINES + 1, -1),
+            (Screen::Rules, MenuKey::Down) => step(&mut self.rule_line, RULE_LINES + 1, 1),
             (_, MenuKey::Enter) => self.choose(),
             (Screen::Main | Screen::Heroes | Screen::Class, MenuKey::Type(' ')) => self.choose(),
             (_, MenuKey::Escape) => self.back(),
@@ -731,7 +838,15 @@ impl Menu {
             },
             _ if OK.contains(at) => self.choose(),
             _ if CANCEL.contains(at) => self.back(),
-            Screen::Saved | Screen::Together => match line_at(CLASS_LINE, SAVED_LINES.len(), at) {
+            Screen::GoOn => match line_at(GO_ON_LINE, 2, at) {
+                Some(line) if line == self.answer => self.choose(),
+                Some(line) => {
+                    self.answer = line;
+                    MenuEvent::Moved
+                }
+                None => MenuEvent::Nothing,
+            },
+            Screen::Saved | Screen::Together | Screen::Mode => match line_at(CLASS_LINE, 2, at) {
                 Some(line) if line == self.answer => self.choose(),
                 Some(line) => {
                     self.answer = line;
@@ -748,10 +863,26 @@ impl Menu {
                 }
                 None => MenuEvent::Nothing,
             },
-            Screen::Difficulty => match line_at(CLASS_LINE, Difficulty::ALL.len(), at) {
+            Screen::Games => match line_at(CLASS_LINE, self.found.len() + 1, at) {
+                Some(line) if line == self.found_line => self.choose(),
+                Some(line) => {
+                    self.found_line = line;
+                    MenuEvent::Moved
+                }
+                None => MenuEvent::Nothing,
+            },
+            Screen::Difficulty => match line_at(DIFFICULTY_LINE, Difficulty::ALL.len(), at) {
                 Some(line) if line == self.difficulty => self.choose(),
                 Some(line) => {
                     self.difficulty = line;
+                    MenuEvent::Moved
+                }
+                None => MenuEvent::Nothing,
+            },
+            Screen::Rules => match line_at(CLASS_LINE, RULE_LINES + 1, at) {
+                Some(line) if line == self.rule_line => self.choose(),
+                Some(line) => {
+                    self.rule_line = line;
                     MenuEvent::Moved
                 }
                 None => MenuEvent::Nothing,
@@ -797,6 +928,7 @@ impl Menu {
             Screen::Title | Screen::Credits => self.open(Screen::Main),
             Screen::Main if self.line < 2 => {
                 self.together = self.line == 1;
+                self.hardcore = false;
                 self.class = 0;
                 self.mark_hero(0);
                 self.open(self.single_player());
@@ -853,22 +985,95 @@ impl Menu {
                 if name.is_empty() {
                     return MenuEvent::Nothing;
                 }
-                if self.together {
-                    self.answer = 0;
-                    self.open(Screen::Together);
+                self.answer = 0;
+                self.open(if self.together {
+                    Screen::Together
                 } else {
-                    self.ask_how_hard();
-                }
+                    Screen::Mode
+                });
             }
-            Screen::Difficulty => return self.begin(),
+            Screen::Mode => {
+                self.hardcore = self.answer == 1;
+                self.ask_how_hard();
+            }
+            Screen::GoOn => match self.go_on.take() {
+                Some((file, next)) if self.answer == 0 => return MenuEvent::StartOver(file, next),
+                _ => self.open(Screen::Main),
+            },
+            Screen::Difficulty if !self.difficulty_open(self.difficulty) => {
+                return MenuEvent::Nothing;
+            }
+            Screen::Difficulty if self.together => return self.begin(),
+            Screen::Difficulty => {
+                self.rules = Rules::default();
+                self.rule_line = RULE_LINES;
+                self.open(Screen::Rules);
+            }
+            Screen::Rules => match self.rule_line {
+                0 => self.rules.more_gold = !self.rules.more_gold,
+                1 => self.rules.tough_monsters = !self.rules.tough_monsters,
+                2 => self.rules.no_potions = !self.rules.no_potions,
+                _ => return self.begin(),
+            },
             Screen::Together if self.answer == 0 => self.ask_how_hard(),
-            Screen::Together => self.open(Screen::Address),
+            Screen::Together => {
+                self.found.clear();
+                self.found_line = 0;
+                self.open(Screen::Games);
+            }
+            Screen::Games => match self.found.get(self.found_line) {
+                Some(game) => return MenuEvent::Join(self.choice(), game.address.clone()),
+                None => self.open(Screen::Address),
+            },
             Screen::Address if self.address.is_empty() => return MenuEvent::Nothing,
             Screen::Address => return MenuEvent::Join(self.choice(), self.address.clone()),
             Screen::Message if self.waiting => return MenuEvent::Nothing,
             Screen::Message => return self.back(),
         }
         MenuEvent::Chosen
+    }
+
+    /// Diablo is dead: offers the hero saved in `file` a new game on `next`,
+    /// with all they have.
+    pub fn offer_next(&mut self, file: String, next: Difficulty) {
+        if let Some(i) = self.heroes().iter().position(|h| h.file == file) {
+            self.hero = i;
+        }
+        self.together = false;
+        self.go_on = Some((file, next));
+        self.answer = 0;
+        self.open(Screen::GoOn);
+    }
+
+    /// Tells the menu where the mouse is, to say why a difficulty is shut.
+    pub fn hover(&mut self, at: (f32, f32)) {
+        self.pointed = match self.screen {
+            Screen::Difficulty => line_at(DIFFICULTY_LINE, Difficulty::ALL.len(), at),
+            // A hero's name in the list (not NEW HERO).
+            Screen::Heroes => line_at(HERO_LINE, HERO_LINES, at)
+                .map(|line| line + self.top)
+                .filter(|&hero| hero < self.heroes().len()),
+            _ => None,
+        };
+    }
+
+    /// The hardest difficulty the chosen hero has beaten Diablo on (a new
+    /// hero: none).
+    fn beaten(&self) -> Option<Difficulty> {
+        let hero = self.heroes().get(self.hero)?;
+        hero.looks.as_ref()?.beaten
+    }
+
+    /// True if the chosen hero may play the difficulty on line `line`.
+    fn difficulty_open(&self, line: usize) -> bool {
+        Difficulty::ALL[line].open_after(self.beaten())
+    }
+
+    /// Why the difficulty on line `line` is shut, if it is.
+    fn why_shut(&self, line: usize) -> Option<String> {
+        let before = Difficulty::ALL[line.checked_sub(1)?];
+        (!self.difficulty_open(line))
+            .then(|| format!("BEAT DIABLO ON {} FIRST", before.name().to_uppercase()))
     }
 
     /// A new game is about to begin: how hard will it be?
@@ -884,7 +1089,9 @@ impl Menu {
         match self.choice() {
             hero if self.together => MenuEvent::Host(hero, difficulty),
             HeroChoice::Saved(file) => MenuEvent::StartOver(file, difficulty),
-            HeroChoice::New(class, name) => MenuEvent::Start(class, name, difficulty),
+            HeroChoice::New(class, name) => {
+                MenuEvent::Start(class, name, difficulty, self.hardcore)
+            }
         }
     }
 
@@ -905,12 +1112,19 @@ impl Menu {
                 return MenuEvent::Moved;
             }
             Screen::Name => self.open(Screen::Class),
+            Screen::Rules => self.open(Screen::Difficulty),
+            Screen::GoOn => {
+                self.go_on = None;
+                self.open(Screen::Main);
+            }
             Screen::Difficulty if self.together => self.open(Screen::Together),
             Screen::Difficulty if self.hero < self.heroes().len() => self.open(Screen::Saved),
-            Screen::Difficulty => self.open(Screen::Name),
+            Screen::Difficulty => self.open(Screen::Mode),
+            Screen::Mode => self.open(Screen::Name),
             Screen::Together if self.hero < self.heroes().len() => self.open(Screen::Heroes),
             Screen::Together => self.open(Screen::Name),
-            Screen::Address => self.open(Screen::Together),
+            Screen::Address => self.open(Screen::Games),
+            Screen::Games => self.open(Screen::Together),
             Screen::Message => {
                 self.open(self.after);
                 if self.waiting {
@@ -974,6 +1188,8 @@ pub struct MenuArt {
     markers: [Vec<SpriteHandle>; 2],
     /// Size 16, silver.
     stats: MenuFont,
+    /// Size 16, gold: "HARDCORE" under a hero's stats.
+    tag: MenuFont,
     /// Size 24, gold and silver.
     list: MenuFont,
     notice: MenuFont,
@@ -1074,6 +1290,7 @@ impl MenuArt {
             scroll,
             markers,
             stats: font(MenuFontSize::Size16, MenuColor::Silver)?,
+            tag: font(MenuFontSize::Size16, MenuColor::Gold)?,
             list: font(MenuFontSize::Size24, MenuColor::Gold)?,
             notice: font(MenuFontSize::Size24, MenuColor::Silver)?,
             copyright,
@@ -1101,7 +1318,7 @@ impl MenuArt {
     pub fn draw(&self, batch: &mut SpriteBatch, menu: &Menu) {
         let center = VIEW.0 / 2.0;
         let picture = self.background(menu.screen).picture;
-        if menu.screen == Screen::Delete {
+        if matches!(menu.screen, Screen::Delete | Screen::GoOn) {
             batch.rect([0.0, 0.0], VIEW.into(), [0, 0, 0, 255]);
         } else {
             batch.sprite(picture, [0.0, 0.0], Shade::PLAIN);
@@ -1116,7 +1333,7 @@ impl MenuArt {
         match menu.screen {
             Screen::Title if menu.hellfire => animated(&self.logo, 0.0),
             Screen::Title => animated(&self.logo, 182.0),
-            Screen::Credits => {}
+            Screen::Credits | Screen::GoOn => {}
             _ => animated(&self.small_logo, 0.0),
         }
         match menu.screen {
@@ -1142,8 +1359,15 @@ impl MenuArt {
             Screen::Credits => self.draw_credits(batch, menu),
             Screen::Heroes | Screen::Saved => self.draw_saved_heroes(batch, menu, turn),
             Screen::Delete => self.draw_question(batch, menu, turn),
+            Screen::GoOn => self.draw_go_on(batch, menu, turn),
             Screen::Class | Screen::Name => self.draw_new_hero(batch, menu, turn),
-            Screen::Difficulty | Screen::Together | Screen::Address | Screen::Message => {
+            Screen::Mode
+            | Screen::Difficulty
+            | Screen::Rules
+            | Screen::Together
+            | Screen::Games
+            | Screen::Address
+            | Screen::Message => {
                 self.draw_together(batch, menu, turn);
             }
         }
@@ -1232,6 +1456,19 @@ impl MenuArt {
             batch.sprite(portrait, [30.0, 211.0], Shade::PLAIN);
         }
         let Some(looks) = looks else { return };
+        // The last line in the box: HARDCORE and the saved game's difficulty.
+        let difficulty = looks.difficulty.map(|d| d.name().to_uppercase());
+        let mut tag = match (looks.hardcore, &difficulty) {
+            (true, Some(name)) => format!("HARDCORE {name}"),
+            (true, None) => "HARDCORE".to_string(),
+            (false, Some(name)) => name.clone(),
+            (false, None) => String::new(),
+        };
+        // Too wide for the box (it is 180 across): the difficulty alone.
+        if self.tag.widths().width(&tag) > 168.0 {
+            tag = difficulty.unwrap_or_default();
+        }
+        self.tag.draw_centered(batch, &tag, HARDCORE_AT);
         let [strength, magic, dexterity, vitality] = looks.stats;
         for (top, name, value) in [
             (323.0, "LEVEL:", looks.level),
@@ -1264,15 +1501,21 @@ impl MenuArt {
         };
         self.heading.draw_centered(batch, title, [319.0, 161.0]);
         let marked = menu.heroes().get(menu.hero);
-        self.draw_looks(batch, marked.and_then(|h| h.looks.as_ref()));
-        if marked.is_some_and(|h| h.looks.is_none()) {
+        // The hero under the mouse in the list, or else the marked one.
+        let pointed = match menu.screen {
+            Screen::Heroes => menu.pointed.and_then(|i| menu.heroes().get(i)),
+            _ => None,
+        };
+        let shown = pointed.or(marked);
+        self.draw_looks(batch, shown.and_then(|h| h.looks.as_ref()));
+        if shown.is_some_and(|h| h.looks.is_none()) {
             for (top, text) in [(323.0, "THIS SAVED GAME"), (344.0, "CANNOT BE READ")] {
                 self.stats.draw_centered(batch, text, [120.0, top]);
             }
         }
         if menu.screen == Screen::Saved {
             self.heading.draw_centered(batch, "SAVED GAME", RIGHT_TITLE);
-            self.draw_choice(batch, SAVED_LINES, menu.answer, turn);
+            self.draw_choice(batch, CLASS_LINE, SAVED_LINES, menu.answer, turn);
             self.draw_buttons(batch, &[(OK, "OK", true), (CANCEL, "CANCEL", true)]);
             return;
         }
@@ -1304,12 +1547,13 @@ impl MenuArt {
     fn draw_choice<const N: usize>(
         &self,
         batch: &mut SpriteBatch,
+        first: Rect,
         lines: [&str; N],
         marked: usize,
         turn: usize,
     ) {
         for (i, text) in lines.into_iter().enumerate() {
-            let line = line_rect(CLASS_LINE, i);
+            let line = line_rect(first, i);
             if i == marked {
                 self.draw_markers(batch, line, turn);
             }
@@ -1336,13 +1580,22 @@ impl MenuArt {
     /// How hard the game will be. Multi player: host or join, the address,
     /// and how it goes.
     fn draw_together(&self, batch: &mut SpriteBatch, menu: &Menu, turn: usize) {
-        let alone = menu.screen == Screen::Difficulty && !menu.together;
+        let alone = matches!(
+            menu.screen,
+            Screen::Mode | Screen::Difficulty | Screen::Rules
+        ) && !menu.together;
         let title = if alone { "NEW GAME" } else { "MULTI PLAYER" };
         self.heading.draw_centered(batch, title, [319.0, 161.0]);
         let new = HeroLooks {
             class: menu.class(),
             level: 1,
             stats: menu.class().data().base,
+            hardcore: match menu.screen {
+                Screen::Mode => menu.answer == 1,
+                _ => menu.hardcore && !menu.together,
+            },
+            beaten: None,
+            difficulty: None,
         };
         let looks = match menu.heroes().get(menu.hero) {
             Some(hero) => hero.looks.as_ref(),
@@ -1351,12 +1604,67 @@ impl MenuArt {
         self.draw_looks(batch, looks.filter(|_| alone || menu.together));
         let title = match menu.screen {
             Screen::Together => {
-                self.draw_choice(batch, TOGETHER_LINES, menu.answer, turn);
+                self.draw_choice(batch, CLASS_LINE, TOGETHER_LINES, menu.answer, turn);
                 "HOST OR JOIN"
             }
+            Screen::Mode => {
+                self.draw_choice(batch, CLASS_LINE, MODE_LINES, menu.answer, turn);
+                if menu.answer == 1 {
+                    let below = line_rect(CLASS_LINE, MODE_LINES.len()).1 + 20.0;
+                    for (i, line) in HARDCORE_NOTE.iter().enumerate() {
+                        let at = [RIGHT_TITLE[0], below + i as f32 * 21.0];
+                        self.stats.draw_centered(batch, line, at);
+                    }
+                }
+                "MODE"
+            }
             Screen::Difficulty => {
-                self.draw_choice(batch, DIFFICULTY_LINES, menu.difficulty, turn);
+                // Shut ones are silver; the one pointed at or marked says why.
+                for (i, text) in DIFFICULTY_LINES.iter().enumerate() {
+                    let line = line_rect(DIFFICULTY_LINE, i);
+                    if i == menu.difficulty {
+                        self.draw_markers(batch, line, turn);
+                    }
+                    let middle = [line.0 + line.2 / 2.0, line.1 + 3.0];
+                    let font = if menu.difficulty_open(i) {
+                        &self.list
+                    } else {
+                        &self.notice
+                    };
+                    font.draw_centered(batch, text, middle);
+                }
+                let shown = menu.pointed.unwrap_or(menu.difficulty);
+                if let Some(why) = menu.why_shut(shown) {
+                    self.stats
+                        .draw_centered(batch, &why, [RIGHT_TITLE[0], 249.0]);
+                }
                 "DIFFICULTY"
+            }
+            Screen::Rules => {
+                let r = menu.rules;
+                let on = |yes: bool| if yes { "ON" } else { "OFF" };
+                let lines = [
+                    format!("MORE GOLD: {}", on(r.more_gold)),
+                    format!("TOUGH FOES: {}", on(r.tough_monsters)),
+                    format!("NO POTIONS: {}", on(r.no_potions)),
+                    "BEGIN".to_string(),
+                ];
+                for (i, text) in lines.iter().enumerate() {
+                    let line = line_rect(CLASS_LINE, i);
+                    if i == menu.rule_line {
+                        self.draw_markers(batch, line, turn);
+                    }
+                    let middle = [line.0 + line.2 / 2.0, line.1 + 3.0];
+                    self.list.draw_centered(batch, text, middle);
+                }
+                let bonus = format!("MORE EXPERIENCE: +{}%", r.exp_bonus());
+                self.stats
+                    .draw_centered(batch, &bonus, [RIGHT_TITLE[0], 252.0]);
+                "RULES"
+            }
+            Screen::Games => {
+                self.draw_found(batch, menu, turn);
+                "JOIN GAME"
             }
             Screen::Address => {
                 self.draw_typed(batch, &menu.address, menu.clock, turn);
@@ -1379,6 +1687,27 @@ impl MenuArt {
         let wait = menu.screen == Screen::Message && menu.waiting;
         let buttons = [(OK, "OK", !wait), (CANCEL, "CANCEL", true)];
         self.draw_buttons(batch, &buttons);
+    }
+
+    /// Draws the found games, "enter address", and the marked game's
+    /// details.
+    fn draw_found(&self, batch: &mut SpriteBatch, menu: &Menu, turn: usize) {
+        let names = menu.found.iter().map(|game| game.hero.as_str());
+        for (i, text) in names.chain([ENTER_ADDRESS]).enumerate() {
+            let line = line_rect(CLASS_LINE, i);
+            if i == menu.found_line {
+                self.draw_markers(batch, line, turn);
+            }
+            let middle = [line.0 + line.2 / 2.0, line.1 + 3.0];
+            self.list.draw_centered(batch, text, middle);
+        }
+        let about = match menu.found.get(menu.found_line) {
+            Some(game) => game.about.as_str(),
+            None if menu.found.is_empty() => "LOOKING FOR GAMES AT HOME...",
+            None => "OR TYPE THE HOST'S ADDRESS",
+        };
+        let at = [RIGHT_TITLE[0], FOUND_ABOUT];
+        self.stats.draw_centered(batch, about, at);
     }
 
     /// The bar beside the list, its knob at `place` (0 to 1).
@@ -1408,6 +1737,60 @@ impl MenuArt {
     }
 
     /// "Really delete?"
+    /// After Diablo, on a dark screen: a framed window that fades in and asks
+    /// whether the hero goes on to the next difficulty.
+    fn draw_go_on(&self, batch: &mut SpriteBatch, menu: &Menu, turn: usize) {
+        const EDGE: [u8; 4] = [104, 82, 44, 255];
+        const BRIGHT: [u8; 4] = [196, 160, 88, 255];
+        let began = batch.len();
+        let Rect(x, y, w, h) = GO_ON_BOX;
+        batch.rect([x, y], [w, h], [12, 9, 6, 255]);
+        // Two thin gold frames, with brighter corners.
+        for inset in [0.0, 4.0] {
+            let (x, y, w, h) = (x + inset, y + inset, w - 2.0 * inset, h - 2.0 * inset);
+            batch.rect([x, y], [w, 1.0], EDGE);
+            batch.rect([x, y + h - 1.0], [w, 1.0], EDGE);
+            batch.rect([x, y], [1.0, h], EDGE);
+            batch.rect([x + w - 1.0, y], [1.0, h], EDGE);
+        }
+        for (cx, cy) in [
+            (x, y),
+            (x + w - 3.0, y),
+            (x, y + h - 3.0),
+            (x + w - 3.0, y + h - 3.0),
+        ] {
+            batch.rect([cx, cy], [3.0, 3.0], BRIGHT);
+        }
+        let middle = x + w / 2.0;
+        self.heading
+            .draw_centered(batch, "DIABLO IS DEAD", [middle, y + 18.0]);
+        let next = menu
+            .go_on
+            .as_ref()
+            .map_or(Difficulty::Nightmare, |(_, next)| *next);
+        let beaten = Difficulty::ALL[(next as usize).saturating_sub(1)];
+        let lines = [
+            format!("YOU HAVE BEATEN {}.", beaten.name().to_uppercase()),
+            format!("GO ON TO {} WITH ALL YOU HAVE?", next.name().to_uppercase()),
+        ];
+        for (i, text) in lines.iter().enumerate() {
+            self.stats
+                .draw_centered(batch, text, [middle, y + 70.0 + i as f32 * 24.0]);
+        }
+        for (i, text) in ["GO ON", "NOT NOW"].into_iter().enumerate() {
+            let line = line_rect(GO_ON_LINE, i);
+            if i == menu.answer {
+                self.draw_markers(batch, line, turn);
+            }
+            self.button
+                .draw_centered(batch, text, [line.0 + line.2 / 2.0, line.1]);
+        }
+        let shown = ((menu.clock - menu.changed) / GO_ON_FADE).clamp(0.0, 1.0);
+        if shown < 1.0 {
+            batch.fade_since(began, shown);
+        }
+    }
+
     fn draw_question(&self, batch: &mut SpriteBatch, menu: &Menu, turn: usize) {
         self.heading
             .draw_centered(batch, "DELETE HERO", [319.0, 161.0]);
@@ -1444,6 +1827,9 @@ impl MenuArt {
             class,
             level: 1,
             stats: class.data().base,
+            hardcore: false,
+            beaten: None,
+            difficulty: None,
         };
         self.draw_looks(batch, Some(&looks));
         let title = if menu.screen == Screen::Class {
@@ -1503,10 +1889,35 @@ mod tests {
         menu.key(MenuKey::Backspace);
         menu.key(MenuKey::Backspace);
         assert_eq!(menu.key(MenuKey::Enter), MenuEvent::Chosen);
-        assert_eq!(menu.screen(), Screen::Difficulty);
+        assert_eq!(menu.screen(), Screen::Mode);
         menu.key(MenuKey::Down);
-        let start = MenuEvent::Start(Class::Rogue, "Moira".into(), Difficulty::Nightmare);
+        assert_eq!(menu.key(MenuKey::Enter), MenuEvent::Chosen);
+        assert_eq!(menu.screen(), Screen::Difficulty);
+        // Back to the mode and on again: still hardcore.
+        menu.key(MenuKey::Escape);
+        assert_eq!(menu.screen(), Screen::Mode);
+        menu.key(MenuKey::Enter);
+        // A new hero can't play Nightmare yet: it says why, and stays shut.
+        menu.key(MenuKey::Down);
+        assert_eq!(
+            menu.why_shut(1).as_deref(),
+            Some("BEAT DIABLO ON NORMAL FIRST")
+        );
+        assert_eq!(menu.key(MenuKey::Enter), MenuEvent::Nothing);
+        menu.key(MenuKey::Up);
+        // Then the rules: BEGIN is marked; one up switches NO POTIONS on.
+        assert_eq!(menu.key(MenuKey::Enter), MenuEvent::Chosen);
+        assert_eq!(menu.screen(), Screen::Rules);
+        menu.key(MenuKey::Up);
+        assert_eq!(menu.key(MenuKey::Enter), MenuEvent::Chosen);
+        assert!(menu.rules().no_potions && !menu.rules().more_gold);
+        menu.key(MenuKey::Down);
+        let start = MenuEvent::Start(Class::Rogue, "Moira".into(), Difficulty::Normal, true);
         assert_eq!(menu.key(MenuKey::Enter), start);
+        menu.key(MenuKey::Escape);
+        menu.key(MenuKey::Escape);
+        menu.key(MenuKey::Escape);
+        assert_eq!(menu.screen(), Screen::Name);
     }
 
     #[test]
@@ -1527,8 +1938,10 @@ mod tests {
         assert_eq!(menu.name, "-", "no name begins with a space");
         menu.key(Backspace);
         menu.suggest_name();
-        let start = MenuEvent::Start(Class::Warrior, "Warrior".into(), Difficulty::Normal);
+        let start = MenuEvent::Start(Class::Warrior, "Warrior".into(), Difficulty::Normal, false);
         menu.key(Enter);
+        menu.key(Enter);
+        menu.key(Enter); // the rules: none
         assert_eq!(menu.key(Enter), start);
     }
 
@@ -1542,10 +1955,25 @@ mod tests {
         assert_eq!(menu.click(sorcerer), MenuEvent::Chosen);
         type_in(&mut menu, "Jo");
         assert_eq!(menu.click((350.0, 440.0)), MenuEvent::Chosen);
-        let hell = (420.0, CLASS_LINE.1 + 2.5 * CLASS_LINE.3);
+        assert_eq!(menu.screen(), Screen::Mode);
+        assert_eq!(menu.click((350.0, 440.0)), MenuEvent::Chosen);
+        // Hell is shut to a new hero; pointing at it tells why.
+        let hell = (420.0, DIFFICULTY_LINE.1 + 2.5 * DIFFICULTY_LINE.3);
+        menu.hover(hell);
+        assert_eq!(menu.pointed, Some(2));
+        assert_eq!(
+            menu.why_shut(2).as_deref(),
+            Some("BEAT DIABLO ON NIGHTMARE FIRST")
+        );
         assert_eq!(menu.click(hell), MenuEvent::Moved);
-        let start = MenuEvent::Start(Class::Sorcerer, "Jo".into(), Difficulty::Hell);
-        assert_eq!(menu.click(hell), start);
+        assert_eq!(menu.click(hell), MenuEvent::Nothing);
+        let normal = (420.0, DIFFICULTY_LINE.1 + 0.5 * DIFFICULTY_LINE.3);
+        assert_eq!(menu.click(normal), MenuEvent::Moved);
+        assert_eq!(menu.click(normal), MenuEvent::Chosen);
+        assert_eq!(menu.screen(), Screen::Rules);
+        let start = MenuEvent::Start(Class::Sorcerer, "Jo".into(), Difficulty::Normal, false);
+        let begin = (420.0, CLASS_LINE.1 + 3.5 * CLASS_LINE.3);
+        assert_eq!(menu.click(begin), start);
     }
 
     #[test]
@@ -1554,7 +1982,14 @@ mod tests {
         menu.key(MenuKey::Enter);
         menu.key(MenuKey::Enter);
         type_in(&mut menu, "ABCDEFGHIJKLMNOPQRS");
-        let start = MenuEvent::Start(Class::Warrior, "ABCDEFGHIJKLMNO".into(), Difficulty::Normal);
+        let start = MenuEvent::Start(
+            Class::Warrior,
+            "ABCDEFGHIJKLMNO".into(),
+            Difficulty::Normal,
+            false,
+        );
+        menu.key(MenuKey::Enter);
+        menu.key(MenuKey::Enter);
         menu.key(MenuKey::Enter);
         assert_eq!(menu.key(MenuKey::Enter), start);
     }
@@ -1677,6 +2112,41 @@ mod tests {
         assert_eq!(menu.changed, 3.0);
     }
 
+    #[test]
+    fn after_diablo_the_hero_may_go_on_to_the_next_difficulty() {
+        let mut menu = Menu::new(heroes(2));
+        menu.offer_next("f1".into(), Difficulty::Nightmare);
+        assert_eq!(menu.screen(), Screen::GoOn);
+        let go_on = MenuEvent::StartOver("f1".into(), Difficulty::Nightmare);
+        assert_eq!(menu.key(MenuKey::Enter), go_on);
+        // Or not now: the main menu.
+        menu.offer_next("f1".into(), Difficulty::Nightmare);
+        menu.key(MenuKey::Down);
+        assert_eq!(menu.key(MenuKey::Enter), MenuEvent::Chosen);
+        assert_eq!(menu.screen(), Screen::Main);
+    }
+
+    #[test]
+    fn pointing_at_a_hero_in_the_list_picks_whose_details_show() {
+        let mut menu = Menu::new(heroes(2));
+        menu.open(Screen::Heroes);
+        let second = (420.0, HERO_LINE.1 + 1.5 * HERO_LINE.3);
+        menu.hover(second);
+        assert_eq!(menu.pointed, Some(1));
+        // NEW HERO and empty space point at nobody.
+        menu.hover((420.0, HERO_LINE.1 + 2.5 * HERO_LINE.3));
+        assert_eq!(menu.pointed, None);
+    }
+
+    #[test]
+    fn each_difficulty_opens_after_the_one_before_is_beaten() {
+        use Difficulty::*;
+        assert!(Normal.open_after(None) && !Nightmare.open_after(None));
+        assert!(Nightmare.open_after(Some(Normal)) && !Hell.open_after(Some(Normal)));
+        assert!(Inferno.open_after(Some(Torment)) && Normal.open_after(Some(Torment)));
+        assert_eq!((Hell.next(), Inferno.next()), (Some(Torment), None));
+    }
+
     /// `n` heroes: the first is called "0", in the file "f0", and so on.
     fn heroes(n: usize) -> Vec<SavedHero> {
         let hero = |i: usize| SavedHero {
@@ -1686,6 +2156,10 @@ mod tests {
                 class: Class::Rogue,
                 level: 5,
                 stats: [20; 4],
+                hardcore: false,
+                // Every difficulty is open to them.
+                beaten: Some(Difficulty::Torment),
+                difficulty: Some(Difficulty::Normal),
             }),
         };
         (0..n).map(hero).collect()
@@ -1711,9 +2185,12 @@ mod tests {
         menu.key(MenuKey::Escape);
         assert_eq!(menu.screen(), Screen::Saved);
         menu.key(MenuKey::Enter);
-        // Alone, a hero of level 5 may play on Hell.
+        // Alone, a hero of level 5 may play on Torment (two up from Normal).
         menu.key(MenuKey::Up);
-        let start = MenuEvent::StartOver("f1".into(), Difficulty::Hell);
+        menu.key(MenuKey::Up);
+        assert_eq!(menu.click((350.0, 440.0)), MenuEvent::Chosen);
+        assert_eq!(menu.screen(), Screen::Rules);
+        let start = MenuEvent::StartOver("f1".into(), Difficulty::Torment);
         assert_eq!(menu.click((350.0, 440.0)), start);
     }
 
@@ -1763,9 +2240,9 @@ mod tests {
         assert_eq!(menu.screen(), Screen::Together);
         let hero = HeroChoice::Saved("f1".into());
         menu.key(MenuKey::Enter);
-        // Level 5 is enough for Hell, too.
+        // Level 5 is enough for the hardest, too (up from Normal: the last).
         menu.key(MenuKey::Up);
-        let host = MenuEvent::Host(hero, Difficulty::Hell);
+        let host = MenuEvent::Host(hero, Difficulty::Inferno);
         assert_eq!(menu.key(MenuKey::Enter), host);
         menu.key(MenuKey::Escape);
         menu.key(MenuKey::Escape);
@@ -1789,6 +2266,9 @@ mod tests {
         menu.key(MenuKey::Enter);
         menu.key(MenuKey::Down);
         menu.key(MenuKey::Enter);
+        assert_eq!(menu.screen(), Screen::Games);
+        // No games found yet, so "enter address" is the only line.
+        menu.key(MenuKey::Enter);
         assert_eq!(menu.screen(), Screen::Address);
         assert_eq!(menu.key(MenuKey::Enter), MenuEvent::Nothing, "no address");
         menu.set_address("10.0".into());
@@ -1807,10 +2287,59 @@ mod tests {
         assert_eq!(menu.screen(), Screen::Message);
         assert_eq!(menu.click((350.0, 440.0)), MenuEvent::Chosen);
         assert_eq!(menu.key(MenuKey::Enter), join);
-        for screen in [Screen::Together, Screen::Name, Screen::Class, Screen::Main] {
+        for screen in [
+            Screen::Games,
+            Screen::Together,
+            Screen::Name,
+            Screen::Class,
+            Screen::Main,
+        ] {
             menu.key(MenuKey::Escape);
             assert_eq!(menu.screen(), screen);
         }
+    }
+
+    #[test]
+    fn games_found_at_home_are_joined_with_a_click() {
+        let found = |hero: &str, address: &str| FoundGame {
+            address: address.into(),
+            hero: hero.into(),
+            about: "LEVEL 7 WARRIOR, NORMAL, 1 OF 4".into(),
+        };
+        let mut menu = Menu::new(Vec::new());
+        menu.key(MenuKey::Down);
+        menu.key(MenuKey::Enter);
+        menu.key(MenuKey::Enter);
+        type_in(&mut menu, "Jo");
+        menu.key(MenuKey::Enter);
+        menu.key(MenuKey::Down);
+        menu.key(MenuKey::Enter);
+        assert_eq!(menu.screen(), Screen::Games);
+        // The first game found gets marked. Later a marked "enter address"
+        // stays marked.
+        menu.set_found(vec![found("Aidan", "10.0.0.2:6113")]);
+        assert_eq!(menu.found_line, 0);
+        menu.key(MenuKey::Down);
+        menu.set_found(vec![
+            found("Aidan", "10.0.0.2:6113"),
+            found("Bo", "10.0.0.3:6113"),
+        ]);
+        assert_eq!(menu.found_line, 2, "still on enter address");
+        // A marked game stays marked when a new game is added above it.
+        menu.key(MenuKey::Up);
+        menu.set_found(vec![
+            found("Al", "10.0.0.1:6113"),
+            found("Aidan", "10.0.0.2:6113"),
+            found("Bo", "10.0.0.3:6113"),
+            found("Cy", "10.0.0.4:6113"),
+        ]);
+        assert_eq!((menu.found.len(), menu.found_line), (MAX_FOUND, 2));
+        // The first click marks the game, the second click joins it.
+        let aidan = (420.0, CLASS_LINE.1 + 1.5 * CLASS_LINE.3);
+        assert_eq!(menu.click(aidan), MenuEvent::Moved);
+        let hero = HeroChoice::New(Class::Warrior, "Jo".into());
+        let join = MenuEvent::Join(hero, "10.0.0.2:6113".into());
+        assert_eq!(menu.click(aidan), join);
     }
 
     #[test]

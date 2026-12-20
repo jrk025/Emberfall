@@ -125,6 +125,12 @@ impl ControlPanel {
         }
     }
 
+    /// The middle of the life orb's top edge, on the screen.
+    pub fn life_orb_top(&self) -> [f32; 2] {
+        let x = self.corner[0] + LIFE_ORB.0 + LIFE_ORB.2 / 2.0;
+        [x, self.corner[1] + LIFE_ORB.1]
+    }
+
     fn local(&self, (x, y): (f32, f32)) -> (f32, f32) {
         (x - self.corner[0], y - self.corner[1])
     }
@@ -155,6 +161,12 @@ impl ControlPanel {
         ]
         .into_iter()
         .find_map(|(rect, spot)| rect.contains(p).then_some(spot))
+    }
+
+    /// The highest point of the panel (UI units from the top of the
+    /// screen): the orbs' domes.
+    pub fn top(&self) -> f32 {
+        self.corner[1] - DOME
     }
 
     /// The first belt slot's top-left corner.

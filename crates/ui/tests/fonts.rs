@@ -1,5 +1,5 @@
 //! Checks that every letter of the original fonts has a sensible width.
-//! Skipped when the archive is missing (e.g. on CI).
+//! Skipped when the archive is missing (for example on CI).
 
 use std::path::Path;
 

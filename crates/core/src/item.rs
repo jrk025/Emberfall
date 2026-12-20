@@ -912,6 +912,7 @@ fn pick_unique(
         .enumerate()
         .filter(|&(i, u)| {
             (hellfire || !u.hellfire)
+                && !u.ember
                 && &u.base == base
                 && u.level <= magic_level
                 && found & (1 << i) == 0

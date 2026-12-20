@@ -111,7 +111,7 @@ fn read_listfile(path: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Short text describing how a file is stored, e.g. `imploded+encrypted`.
+/// Short text describing how a file is stored, for example `imploded+encrypted`.
 fn describe_flags(flags: BlockFlags) -> String {
     let names = [
         (BlockFlags::IMPLODE, "imploded"),

@@ -80,6 +80,7 @@ impl LoadingPicture {
                 Theme::Crypt => LoadingPicture::Crypt,
             },
             Area::Quest(quest) => LoadingPicture::of_quest(quest),
+            Area::Pit => LoadingPicture::Cathedral,
         }
     }
 

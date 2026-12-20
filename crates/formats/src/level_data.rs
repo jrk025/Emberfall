@@ -82,7 +82,7 @@ impl Pillars {
         Some([*self.entries.get(first)?, *self.entries.get(first + 1)?])
     }
 
-    /// Every entry of every pillar (e.g. to find which graphics are used).
+    /// Every entry of every pillar (for example to find which graphics are used).
     pub fn entries(&self) -> &[CelRef] {
         &self.entries
     }

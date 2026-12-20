@@ -19,7 +19,7 @@ pub const DROP_ANIMATION_WIDTH: u32 = 96;
 pub const CURSOR_FRAMES_BEFORE_ITEMS: usize = 11;
 
 /// What an item is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[allow(missing_docs)] // the names say it
 pub enum ItemKind {
     Misc,
@@ -566,6 +566,10 @@ pub struct UniqueItem {
     /// Only in Hellfire.
     #[serde(default)]
     pub hellfire: bool,
+    /// Our own (Emberfall): dropped only on Torment and Inferno, never made
+    /// in the usual way.
+    #[serde(default)]
+    pub ember: bool,
     /// Its powers.
     pub powers: Vec<Power>,
 }
@@ -742,7 +746,11 @@ mod tests {
         assert_eq!(t.bases.len(), 167);
         assert_eq!(t.prefixes.len(), 86);
         assert_eq!(t.suffixes.len(), 98);
-        assert_eq!(t.uniques.len(), 110);
+        // 110 of the original and Hellfire, and 8 of our own.
+        assert_eq!(t.uniques.len(), 118);
+        assert_eq!(t.uniques.iter().filter(|u| u.ember).count(), 8);
+        // Who has found which unique is kept in 128 bits.
+        assert!(t.uniques.len() <= 128);
         assert_eq!(t.graphics.len(), DIABLO_PICTURES + 61);
         assert_eq!(t.drop_animations.len(), 43);
         assert_eq!(spells().len(), 51);

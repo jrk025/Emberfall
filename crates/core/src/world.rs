@@ -50,11 +50,14 @@ mod ending;
 mod hellfire;
 pub use ending::Ending;
 mod lights;
+pub use lights::CATHEDRAL_WALLS;
 mod magic;
 mod objects;
 mod packs;
 mod party;
+mod pit;
 pub use party::{HeroId, MAX_HEROES};
+pub use pit::{PASSAGE_EVERY, PIT_LEVEL, Pit};
 mod quest_levels;
 mod quests;
 mod realm;
@@ -76,6 +79,11 @@ pub fn town_portal(owner: HeroId) -> GridPos {
 }
 /// Where the player appears in town after coming up from level 1.
 pub const TOWN_FROM_BELOW: GridPos = (25, 31);
+/// Where the zombie who leads into the pit stands, in the graveyard (see
+/// `data/towners.ron`).
+pub const GRAVE_KEEPER: GridPos = (36, 27);
+/// Where the hero appears in town after the pit: before the zombie.
+pub const FROM_THE_PIT: GridPos = (36, 29);
 
 /// Which place a world is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -86,6 +94,8 @@ pub enum Area {
     Dungeon(u8),
     /// A quest level.
     Quest(QuestLevel),
+    /// The pit (our own): waves of monsters in one closed room.
+    Pit,
 }
 
 impl Area {
@@ -103,7 +113,7 @@ impl Area {
                 (!dungeon::is_bottom(depth)).then_some(Area::Dungeon(depth + 1))
             }
             (Area::Quest(q), Stairs::Up) => Some(Area::Dungeon(q.depth())),
-            (Area::Quest(_), _) => None,
+            (Area::Quest(_) | Area::Pit, _) => None,
         }
     }
 
@@ -126,6 +136,7 @@ impl Area {
             Area::Town => "Tristram".to_string(),
             Area::Dungeon(depth) => level_name(depth),
             Area::Quest(q) => q.name().to_string(),
+            Area::Pit => "The Pit".to_string(),
         }
     }
 
@@ -136,6 +147,7 @@ impl Area {
             Area::Town => None,
             Area::Dungeon(depth) => Some(format!("Level: {}", level_number(depth))),
             Area::Quest(q) => Some(q.name().to_string()),
+            Area::Pit => Some("The Pit".to_string()),
         }
     }
 }
@@ -173,6 +185,8 @@ pub enum Arrival {
     Entrance,
     /// Back from a quest level: next to its entrance.
     BackFrom(QuestLevel),
+    /// Back from the pit: before the zombie in the graveyard.
+    FromPit,
 }
 
 /// A text of the program's own. (It needs a name: serde would want to borrow
@@ -184,6 +198,8 @@ pub type Text = &'static str;
 pub enum WorldEvent {
     /// The player reached townsperson number `0` and starts talking.
     Talk(usize),
+    /// The player reached the stash in town: the game opens it.
+    OpenStash,
     /// The player stopped on stairs, a quest level's entrance or a red
     /// portal: the game moves them to this area, arriving this way.
     Travel(Area, Arrival),
@@ -223,6 +239,8 @@ pub enum WorldEvent {
     PaletteChanged,
     /// Diablo is dead and the view has rested on him: the game is won.
     Victory,
+    /// A wave of the pit came (new monster types may need their pictures).
+    WaveBegins,
 }
 
 /// What is heard on first coming to a level (see "Coming to a level" in
@@ -297,6 +315,7 @@ fn arrival_square(dungeon: Option<&Dungeon>, arrival: Arrival) -> GridPos {
         (None, Arrival::Stairs(Stairs::Town(depth))) => {
             town::way_to(depth).map_or(TOWN_FROM_BELOW, |way| way.arrival)
         }
+        (None, Arrival::FromPit) => FROM_THE_PIT,
         (None, _) => TOWN_START,
         (Some(d), Arrival::Stairs(Stairs::Up)) => {
             d.arrive_from_below.unwrap_or(d.arrive_from_above)
@@ -504,6 +523,8 @@ pub struct World {
     news: Option<WorldEvent>,
     /// Diablo has died: the end is playing out.
     pub ending: Option<Ending>,
+    /// In the pit: how its waves stand.
+    pub pit: Option<Pit>,
     /// The game's quests and how far the hero got (they travel with the
     /// hero from area to area, like the hero's stats).
     pub quests: Quests,
@@ -575,6 +596,7 @@ impl World {
             map_looks: Vec::new(),
             news: None,
             ending: None,
+            pit: None,
             rng: Rng::new(0),
             sounds: Vec::new(),
             sound_rng: Rng::new(0),
@@ -600,6 +622,7 @@ impl World {
             .collect();
         world.stairs = vec![(TOWN_STAIRS_DOWN, Stairs::Down)];
         world.rng = rng;
+        world.add_stash();
         world.looked_around()
     }
 
@@ -792,6 +815,7 @@ impl World {
         let item = self.items.swap_remove(index).item;
         if item.is_gold() {
             let left = hero.inventory.add_gold(item.value);
+            hero.record.gold_found += (item.value - left).max(0) as u64;
             self.hear("gold", None);
             if left == 0 {
                 return Some(WorldEvent::PickedUp);
@@ -826,13 +850,14 @@ impl World {
         }
     }
 
-    /// Takes every monster away but the unique ones: the bosses, alone
+    /// Takes every monster away but the bosses: the unique ones and
+    /// Diablo (who is a monster kind of his own, not a unique), alone
     /// (for trying them out).
     pub fn keep_only_bosses(&mut self) {
         let others: Vec<(MonsterId, [GridPos; 2])> = self
             .monsters
             .iter()
-            .filter(|(_, m)| m.unique.is_none())
+            .filter(|(_, m)| m.unique.is_none() && m.data().id != DIABLO)
             .map(|(id, m)| (id, m.squares()))
             .collect();
         for (id, squares) in others {
@@ -840,6 +865,24 @@ impl World {
             self.monsters.remove(id);
         }
         self.attack_target = None;
+    }
+
+    /// Debug: moves the hero next to Diablo, or else the first boss.
+    pub fn start_beside_boss(&mut self) {
+        let boss = self
+            .monsters
+            .iter()
+            .filter(|(_, m)| m.unique.is_some() || m.data().id == DIABLO)
+            .min_by_key(|(_, m)| m.data().id != DIABLO)
+            .map(|(_, m)| m.square);
+        let Some((x, y)) = boss else {
+            return;
+        };
+        let start = self.nearest_free((x + 2, y + 2));
+        // A new player stands there; the hero stays who they are.
+        let hero = std::mem::replace(&mut self.player, Player::new(start)).stats;
+        self.player.stats = hero;
+        self.look_around();
     }
 
     /// Takes every monster, body and arrow away (a peaceful level).
@@ -861,6 +904,10 @@ impl World {
     /// Puts `monster` into the world (on a free square).
     pub fn add(&mut self, mut monster: Monster) -> MonsterId {
         monster.harden(self.quests.difficulty);
+        if self.quests.rules.tough_monsters {
+            monster.max_life += monster.max_life / 2;
+            monster.life = monster.max_life;
+        }
         if self.several {
             monster.toughen();
         }
@@ -937,6 +984,11 @@ impl World {
                 let (dungeon, level, opened) = dungeon::fixed::load(assets, q, seed)?;
                 let map_looks = assets.map_tiles(dungeon.theme.files().amp)?;
                 World::quest_level(q, dungeon, (level, opened), &map_looks, seed, quests)
+            }
+            Area::Pit => {
+                let (dungeon, level, opened) = dungeon::pit::load(assets, seed)?;
+                let map_looks = assets.map_tiles(dungeon.theme.files().amp)?;
+                World::pit(dungeon, (level, opened), &map_looks, seed, quests)
             }
         };
         world.rng = world.rng.of_hellfire(quests.hellfire);
@@ -1079,6 +1131,7 @@ impl World {
             Area::Town => 0,
             Area::Dungeon(depth) => depth,
             Area::Quest(q) => q.depth(),
+            Area::Pit => self.pit.map_or(1, |pit| pit.depth()),
         }
     }
 
@@ -1202,6 +1255,18 @@ impl World {
     /// to the others is kept for [`World::take_party_events`].
     pub fn tick(&mut self) -> Option<WorldEvent> {
         self.ticks += 1;
+        let hero = &mut self.player.stats;
+        if !hero.is_dead() {
+            hero.record.played_ticks += 1;
+        }
+        if self.area != Area::Town {
+            // Ogden's boost runs down in the dungeon; Wirt has new boxes.
+            hero.rested_ticks = hero.rested_ticks.saturating_sub(1);
+            hero.boxes_this_visit = 0;
+            if let Area::Dungeon(depth) = self.area {
+                hero.record.deepest = hero.record.deepest.max(depth);
+            }
+        }
         for t in &mut self.towners {
             t.tick();
         }
@@ -1217,6 +1282,7 @@ impl World {
         self.tick_missiles();
         self.tick_objects();
         self.tick_quest_level();
+        let wave = self.tick_pit();
         if let Some(event) = self.tick_ending() {
             self.tell_others(event);
             return Some(event);
@@ -1227,7 +1293,7 @@ impl World {
         for floor_item in &mut self.items {
             floor_item.ticks = floor_item.ticks.saturating_add(1);
         }
-        event
+        event.or(wave)
     }
 
     /// The acting hero's part of a tick before the monsters': they walk,
@@ -1492,7 +1558,12 @@ impl World {
         m.set_mode(Mode::Dying);
         m.snap();
         let dead = *m;
-        self.player.stats.kills.add(&dead.data().id);
+        let hero = &mut self.player.stats;
+        hero.kills.add(&dead.data().id);
+        hero.record.slain += 1;
+        if dead.unique.is_some() || dead.data().id == DIABLO {
+            hero.record.bosses_slain += 1;
+        }
         let (at, level, exp) = (m.square, m.level(), m.exp());
         self.map.move_monster(id, &before, &[at]);
         if self.attack_target.is_some_and(|(t, _)| t == id) {
@@ -1522,8 +1593,18 @@ impl World {
         if !matches!(dead.data().drops, Drops::Unique(_)) && self.drops_brain(dead) {
             return;
         }
+        // The pit gives half: every other drop is lost.
+        if self.area == Area::Pit && self.rng.below(2) == 0 {
+            return;
+        }
         let (at, level, drops) = (dead.square, dead.level(), &dead.data().drops);
         let depth = self.depth().max(1);
+        if !matches!(drops, Drops::Nothing | Drops::Unique(_))
+            && let Some(item) = self.ember_unique(dead.unique.is_some())
+        {
+            let _ = self.drop_item(item, at);
+            return;
+        }
         let rng = &mut self.rng;
         let hero = &mut self.player.stats;
         let item = match drops {
@@ -1548,7 +1629,13 @@ impl World {
             }
             Drops::Normal => match monster_drop(level, self.several, rng) {
                 None => return,
-                Some(DropChoice::Gold) => Item::gold_for_level(depth, self.quests.difficulty, rng),
+                Some(DropChoice::Gold) => {
+                    let mut gold = Item::gold_for_level(depth, self.quests.difficulty, rng);
+                    if self.quests.rules.more_gold {
+                        gold.set_gold(2 * gold.value);
+                    }
+                    gold
+                }
                 Some(DropChoice::Item(base)) => {
                     let making = Making::monster(dead.data().level);
                     Item::make(base, making, &mut hero.found_uniques, rng)
@@ -1558,6 +1645,37 @@ impl World {
         // Nothing free nearby (very rare): the item is lost, as in the
         // original.
         let _ = self.drop_item(item, at);
+    }
+
+    /// Sometimes, on Torment and Inferno: one of our own unique items the
+    /// hero hasn't found yet. Unique monsters give one 1 time in 8 (in 5 on
+    /// Inferno), the others 1 in 300 (1 in 200).
+    fn ember_unique(&mut self, boss: bool) -> Option<Item> {
+        let inferno = match self.quests.difficulty {
+            Difficulty::Torment => false,
+            Difficulty::Inferno => true,
+            _ => return None,
+        };
+        let one_in = match (boss, inferno) {
+            (true, false) => 8,
+            (true, true) => 5,
+            (false, false) => 300,
+            (false, true) => 200,
+        };
+        if self.rng.below(one_in) != 0 {
+            return None;
+        }
+        let found = self.player.stats.found_uniques;
+        let left: Vec<usize> = item_data::item_tables()
+            .uniques
+            .iter()
+            .enumerate()
+            .filter(|&(i, u)| u.ember && found & (1 << i) == 0)
+            .map(|(i, _)| i)
+            .collect();
+        let unique = *left.get(self.rng.below(left.len().max(1) as u32) as usize)?;
+        self.player.stats.found_uniques |= 1 << unique;
+        Some(Item::unique_item(unique, &mut self.rng))
     }
 
     /// The unique item a quest or a boss gives on Normal. In harder games a
@@ -1616,6 +1734,18 @@ impl World {
         }
     }
 
+    /// Monster `id`, as `m`, is gone: only its body is left.
+    fn leave_body(&mut self, id: MonsterId, m: &Monster) {
+        self.map.move_monster(id, &m.squares(), &[]);
+        self.monsters.remove(id);
+        self.corpses.push(Corpse {
+            kind: m.kind,
+            square: m.square,
+            facing: m.facing,
+            unique: m.unique,
+        });
+    }
+
     /// Runs monster `id` for one tick. `effects` is an empty list to use.
     fn tick_monster(&mut self, id: MonsterId, effects: &mut Vec<Effect>) {
         let Some(&before) = self.monsters.get(id) else {
@@ -1640,16 +1770,14 @@ impl World {
         };
         monster_ai::update(id, &mut m, &surroundings, &mut self.rng, effects);
         if m.mode == Mode::Dying && m.anim_tick >= m.mode_length() {
-            // The fall is over: only the body is left.
-            self.map.move_monster(id, &before.squares(), &[]);
-            self.monsters.remove(id);
-            self.corpses.push(Corpse {
-                kind: m.kind,
-                square: m.square,
-                facing: m.facing,
-                unique: m.unique,
-            });
-            return;
+            if m.data().id == DIABLO && self.ending.is_some() {
+                // Diablo falls again and again until his end has played out.
+                m.anim_tick = 0;
+            } else {
+                // The fall is over: only the body is left.
+                self.leave_body(id, &m);
+                return;
+            }
         }
         self.map.move_monster(id, &before.squares(), &m.squares());
         if let Some(slot) = self.monsters.get_mut(id) {

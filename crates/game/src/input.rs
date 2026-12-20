@@ -38,6 +38,8 @@ pub enum Action {
     SpellHotkey(u8),
     /// Quest log on/off (Q).
     ToggleQuestLog,
+    /// Hero stats on/off (H), in the quest log's place.
+    ToggleHeroStats,
     /// Use what's in belt slot 0–7 (keys 1–8).
     UseBelt(u8),
     /// Camera follows the player ↔ free camera (Home, arrows).
@@ -106,6 +108,7 @@ impl Default for Bindings {
             (F7, SpellHotkey(6)),
             (F8, SpellHotkey(7)),
             (KeyQ, ToggleQuestLog),
+            (KeyH, ToggleHeroStats),
             (KeyM, CycleMusicVolume),
             (KeyN, CycleSoundVolume),
             (Digit1, UseBelt(0)),
@@ -238,7 +241,7 @@ impl Input {
         std::mem::take(&mut self.clicked)
     }
 
-    /// Forgets held keys (e.g. when the window loses focus, so the camera
+    /// Forgets held keys (for example when the window loses focus, so the camera
     /// doesn't keep scrolling because the key-up event went elsewhere).
     pub fn release_all(&mut self) {
         self.held.clear();

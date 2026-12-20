@@ -4,9 +4,11 @@ use d1_audio::Channel;
 use d1_core::character::POINT;
 use d1_core::difficulty::Difficulty;
 use d1_core::original::{class_of, find_origins};
-use d1_core::save::{SavedFriend, SavedGame, VERSION};
+use d1_core::save::{
+    SavedFriend, SavedGame, VERSION, hardest_beaten, is_hardcore, saved_difficulty,
+};
 use d1_core::shop::Shops;
-use d1_core::world::{SavedArea, World};
+use d1_core::world::{Area, SavedArea, World};
 
 use d1_formats::OriginalHero;
 use d1_ui::menu::{HeroLooks, SavedHero};
@@ -24,17 +26,22 @@ pub(super) fn cannot_save(why: &str) -> &'static str {
     "THE GAME CANNOT BE SAVED"
 }
 
-/// What the menu shows of the hero in `file`.
-fn menu_hero(file: String, hero: Result<OriginalHero, String>) -> SavedHero {
-    let looks = |hero: &OriginalHero| -> Result<HeroLooks, String> {
+/// What the menu shows of the hero in `file`, whether they are hardcore,
+/// the hardest difficulty they have beaten, and the difficulty of their game.
+type ListedHero = (OriginalHero, bool, Option<Difficulty>, Option<Difficulty>);
+fn menu_hero(file: String, hero: Result<ListedHero, String>) -> SavedHero {
+    let looks = |(hero, hardcore, beaten, difficulty): &ListedHero| -> Result<HeroLooks, String> {
         let class = class_of(hero).ok_or_else(|| format!("a hero of class {}", hero.class))?;
         Ok(HeroLooks {
             class,
             level: i32::from(hero.level),
             stats: hero.stats.map(i32::from),
+            hardcore: *hardcore,
+            beaten: *beaten,
+            difficulty: *difficulty,
         })
     };
-    match hero.and_then(|hero| Ok((looks(&hero)?, hero.name))) {
+    match hero.and_then(|hero| Ok((looks(&hero)?, hero.0.name))) {
         Ok((looks, name)) => SavedHero {
             file,
             looks: Some(looks),
@@ -112,6 +119,10 @@ impl App {
         let with_others = self.party.is_some();
         let text = if with_others {
             self.saved_friend().to_text()?
+        } else if self.not_saved_here() {
+            return Err(
+                "not saved here (in the pit, or a hardcore hero away from town)".to_string(),
+            );
         } else if self.world.can_be_saved() {
             self.saved_game().to_text()?
         } else {
@@ -125,10 +136,63 @@ impl App {
         self.write_hero(&file, &text)?;
         if !with_others {
             log::info!("Saved {}", folder.path(&file).display());
+            // The stash is kept with the hero, so the two always agree.
+            self.save_stash()?;
         }
         self.save_file = Some(file);
         self.save_failed = false;
         Ok(())
+    }
+
+    /// Diablo is dead: the hero has beaten this difficulty, and the next one
+    /// opens. Alone, they are saved at the start of a new game on it (the
+    /// original also begins again after the end), and after the ending they
+    /// are asked whether to go on to the next difficulty.
+    pub(super) fn win(&mut self) {
+        let difficulty = self.world.quests.difficulty;
+        let hero = &mut self.world.player.stats;
+        hero.beaten = hero.beaten.max(Some(difficulty));
+        if self.party.is_some() {
+            return;
+        }
+        let saved = self
+            .new_game_for(self.saved_friend(), difficulty)
+            .and_then(|mut next| {
+                next.world.quests.rules = self.world.quests.rules;
+                next.save_file = self.save_file.clone();
+                next.save_game()?;
+                Ok(next.save_file)
+            });
+        match saved {
+            Ok(file) => {
+                self.save_file = file.clone();
+                if let Err(e) = self.save_stash() {
+                    log::error!("the stash can't be saved: {e}");
+                }
+                self.go_on = file.zip(difficulty.next());
+            }
+            Err(e) => {
+                cannot_save(&e);
+            }
+        }
+    }
+
+    /// True where the game isn't saved: in the pit, and for a hardcore
+    /// hero anywhere but town.
+    pub(super) fn not_saved_here(&self) -> bool {
+        let hardcore_away = self.world.player.stats.hardcore && self.world.area != Area::Town;
+        hardcore_away || self.world.area == Area::Pit
+    }
+
+    /// When a hardcore hero dies: deletes their save file.
+    pub(super) fn bury_hardcore_hero(&mut self) {
+        if !self.world.player.stats.hardcore || self.party.is_some() {
+            return;
+        }
+        if let Some(file) = self.save_file.take() {
+            self.delete_hero(&file);
+        }
+        self.notice = Some((self.world.ticks(), "THE HERO IS GONE FOR GOOD"));
     }
 
     /// Goes back to the hero's last save. If it can't be read, the game goes
@@ -153,7 +217,16 @@ impl App {
                 Ok(save) => save.with_others,
                 Err(_) => is_for_others(&file),
             };
-            (theirs == with_others).then(|| menu_hero(file, save.map(|save| save.hero)))
+            let hero = save.map(|save| {
+                let ours = save.ours.as_ref();
+                let hardcore = ours.is_some_and(|ours| is_hardcore(&ours.text));
+                let beaten = ours.and_then(|ours| hardest_beaten(&ours.text));
+                // A game only the original saved is a Normal one.
+                let difficulty =
+                    ours.map_or(Difficulty::Normal, |ours| saved_difficulty(&ours.text));
+                (save.hero, hardcore, beaten, Some(difficulty))
+            });
+            (theirs == with_others).then(|| menu_hero(file, hero))
         };
         let saves = folder.saves(self.hellfire());
         saves.into_iter().filter_map(read).collect()
@@ -165,12 +238,16 @@ impl App {
     }
 
     /// The heroes for playing with others: those who have done so, and then
-    /// those who have only played alone.
+    /// those who have only played alone (hardcore heroes only play alone).
     pub(super) fn saved_friends(&self) -> Vec<SavedHero> {
         let mut friends = self.heroes_in_files(true);
         let who = |hero: &SavedHero| (hero.name.clone(), hero.looks.as_ref().map(|l| l.class));
         let known: Vec<_> = friends.iter().map(who).collect();
-        let alone = self.saved_heroes().into_iter();
+        let hardcore = |hero: &SavedHero| hero.looks.as_ref().is_some_and(|l| l.hardcore);
+        let alone = self
+            .saved_heroes()
+            .into_iter()
+            .filter(|hero| !hardcore(hero));
         friends.extend(alone.filter(|hero| !known.contains(&who(hero))));
         friends
     }
@@ -183,6 +260,7 @@ impl App {
         difficulty: Difficulty,
     ) -> Result<(), String> {
         let mut next = self.new_game_with(&file, difficulty)?;
+        next.world.quests.rules = self.next_rules;
         next.save_file = Some(file);
         self.play_game(next)
     }
@@ -304,7 +382,9 @@ impl App {
     /// second try lets them leave anyway.
     pub(super) fn save_on_leaving(&mut self) -> bool {
         let kept = self.menu.is_none() && self.save_file.is_some();
-        if !kept || !(self.party.is_some() || self.world.can_be_saved()) {
+        // Hardcore in the dungeon, or in the pit: no saving, the last town
+        // save stays.
+        if !kept || !(self.party.is_some() || self.world.can_be_saved()) || self.not_saved_here() {
             return true;
         }
         let Err(e) = self.save_game() else {
@@ -394,7 +474,7 @@ pub(super) mod tests {
     use crate::files::tests::test_folder;
 
     /// The game without window and sound, with its saves in `folder`.
-    /// `None` without the game's data (e.g. on CI).
+    /// `None` without the game's data (for example on CI).
     pub fn app(folder: &SaveFolder, more: &[&str]) -> Option<App> {
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         d1_assets::find_diabdat(&assets)?;
@@ -470,7 +550,7 @@ pub(super) mod tests {
         let Some(mut app) = app(&folder, &[]) else {
             return;
         };
-        app.start_game(Class::Warrior, "Ada".to_string(), Difficulty::Normal)
+        app.start_game(Class::Warrior, "Ada".to_string(), Difficulty::Normal, false)
             .unwrap();
         let dir = app.options.assets_dir.clone().unwrap();
         if d1_assets::find_hellfire(&dir).is_none() {
@@ -481,7 +561,7 @@ pub(super) mod tests {
         assert!(app.hellfire() && app.menu.is_some());
         assert!(app.saved_heroes().is_empty());
         assert!(Settings::load(&folder).hellfire, "also the next time");
-        app.start_game(Class::Monk, "Ben".to_string(), Difficulty::Normal)
+        app.start_game(Class::Monk, "Ben".to_string(), Difficulty::Normal, false)
             .unwrap();
         assert_eq!(app.save_file.as_deref(), Some("single_0.hsv"));
         assert!(folder.path("single_0.sv").exists());
@@ -507,8 +587,13 @@ pub(super) mod tests {
         let Some(mut app) = app(&folder, &[]) else {
             return;
         };
-        app.start_game(Class::Sorcerer, "Ada".to_string(), Difficulty::Normal)
-            .unwrap();
+        app.start_game(
+            Class::Sorcerer,
+            "Ada".to_string(),
+            Difficulty::Normal,
+            false,
+        )
+        .unwrap();
         assert_eq!(app.save_file.as_deref(), Some("single_0.sv"));
         assert!(folder.path("single_0.sv").exists(), "saved at the start");
 
@@ -538,11 +623,56 @@ pub(super) mod tests {
         assert!(!app.dead);
 
         // Another hero of the same name doesn't touch this one's game.
-        app.start_game(Class::Rogue, "Ada".to_string(), Difficulty::Normal)
+        app.start_game(Class::Rogue, "Ada".to_string(), Difficulty::Normal, false)
             .unwrap();
         assert_eq!(app.save_file.as_deref(), Some("single_1.sv"));
         let first = read_save(&folder, "single_0.sv").unwrap().ours.unwrap();
         assert!(first.text == saved, "the first hero's game was changed");
+        clean_up(&folder);
+    }
+
+    #[test]
+    fn beating_diablo_opens_the_next_difficulty() {
+        let folder = test_folder("app-victory");
+        let Some(mut app) = app(&folder, &[]) else {
+            return;
+        };
+        app.start_game(Class::Warrior, "Vic".to_string(), Difficulty::Normal, false)
+            .unwrap();
+        app.change_area(Area::Dungeon(16), Arrival::Stairs(Stairs::Down))
+            .unwrap();
+        app.world.player.stats.inventory.add_gold(777);
+        let gold = app.world.player.stats.inventory.gold();
+        app.win();
+        // Saved at the start of a new game, with the win and all they have.
+        let vic = app
+            .saved_heroes()
+            .into_iter()
+            .find(|h| h.name == "Vic")
+            .unwrap();
+        let looks = vic.looks.unwrap();
+        assert_eq!(looks.beaten, Some(Difficulty::Normal));
+        // The list says which difficulty the saved game is on.
+        assert_eq!(looks.difficulty, Some(Difficulty::Normal));
+        assert_eq!(
+            app.go_on,
+            Some(("single_0.sv".to_string(), Difficulty::Nightmare))
+        );
+        app.start_over("single_0.sv".to_string(), Difficulty::Nightmare)
+            .unwrap();
+        let hero = &app.world.player.stats;
+        assert_eq!(
+            (hero.beaten, hero.inventory.gold()),
+            (Some(Difficulty::Normal), gold)
+        );
+        assert_eq!(app.world.quests.difficulty, Difficulty::Nightmare);
+        app.save_game().unwrap();
+        let vic = app
+            .saved_heroes()
+            .into_iter()
+            .find(|h| h.name == "Vic")
+            .unwrap();
+        assert_eq!(vic.looks.unwrap().difficulty, Some(Difficulty::Nightmare));
         clean_up(&folder);
     }
 
@@ -553,7 +683,7 @@ pub(super) mod tests {
             return;
         };
         assert!(app.saved_heroes().is_empty());
-        app.start_game(Class::Rogue, "Ida".to_string(), Difficulty::Normal)
+        app.start_game(Class::Rogue, "Ida".to_string(), Difficulty::Normal, false)
             .unwrap();
         let seed = app.seed;
         let hero = &mut app.world.player.stats;
@@ -608,12 +738,44 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_hardcore_hero_is_saved_only_in_town_and_dies_for_good() {
+        let folder = test_folder("app-hardcore");
+        let Some(mut app) = app(&folder, &[]) else {
+            return;
+        };
+        app.start_game(Class::Warrior, "Hal".to_string(), Difficulty::Normal, true)
+            .unwrap();
+        assert!(folder.path("single_0.sv").exists(), "saved in town");
+        assert!(app.saved_heroes()[0].looks.as_ref().unwrap().hardcore);
+        assert!(app.saved_friends().is_empty(), "they only play alone");
+        let gold = app.world.player.stats.inventory.gold();
+
+        app.change_area(Area::Dungeon(1), Arrival::Stairs(Stairs::Down))
+            .unwrap();
+        app.world.player.stats.inventory.add_gold(500);
+        assert!(!app.menu_values().can_save);
+        assert!(app.save_game().is_err());
+        assert!(app.save_on_leaving(), "leaves, without saving");
+        app.load_game().unwrap();
+        assert_eq!(app.world.area, Area::Town, "back to the save in town");
+        assert_eq!(app.world.player.stats.inventory.gold(), gold);
+        assert!(app.world.player.stats.hardcore);
+        assert!(app.menu_values().can_save);
+
+        app.react(d1_core::world::WorldEvent::PlayerDied);
+        assert!(!folder.path("single_0.sv").exists());
+        assert!(app.save_file.is_none() && !app.menu_values().can_load);
+        assert!(app.saved_heroes().is_empty());
+        clean_up(&folder);
+    }
+
+    #[test]
     fn a_damaged_save_leaves_the_game_alone() {
         let folder = test_folder("app-damaged");
         let Some(mut app) = app(&folder, &[]) else {
             return;
         };
-        app.start_game(Class::Warrior, "Bo".to_string(), Difficulty::Normal)
+        app.start_game(Class::Warrior, "Bo".to_string(), Difficulty::Normal, false)
             .unwrap();
         folder.write("single_0.sv", "no archive").unwrap();
         assert!(app.load_game().is_err());

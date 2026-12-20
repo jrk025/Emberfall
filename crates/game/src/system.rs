@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use crate::files::SaveFolder;
 use crate::journal;
 
-/// Where the last panic happened, e.g. "crates/game/src/app.rs:12".
+/// Where the last panic happened, for example "crates/game/src/app.rs:12".
 static PANIC_PLACE: Mutex<String> = Mutex::new(String::new());
 
 /// Runs `game`, then tells the player of the error it ended with, if any,
@@ -111,7 +111,7 @@ pub fn crash(how: Crash) -> Result<(), String> {
     Err("the program can't crash like that here".to_string())
 }
 
-/// Handles crashes that Windows catches, e.g. a bad memory access in a
+/// Handles crashes that Windows catches, for example a bad memory access in a
 /// driver or library. Such a crash is not a panic and ends the program.
 #[cfg(windows)]
 #[allow(unsafe_code)]
@@ -260,7 +260,7 @@ pub fn window_icon() -> Option<winit::window::Icon> {
     None
 }
 
-/// The date and time here, e.g. "2026-12-14 15:04:05".
+/// The date and time here, for example "2026-12-14 15:04:05".
 #[cfg(windows)]
 #[allow(unsafe_code)]
 pub fn time() -> String {

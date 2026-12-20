@@ -110,3 +110,26 @@ fn every_level_gets_monsters_out_of_sight_of_the_stairs() {
         }
     }
 }
+
+#[test]
+fn diablo_stays_when_only_the_bosses_are_kept() {
+    use d1_core::world::{Area, Arrival, World};
+    let Some(mut assets) = open() else { return };
+    let mut world = World::load(&mut assets, Area::Dungeon(16), Arrival::Start, 1).unwrap();
+    let before: Vec<&str> = world
+        .monsters
+        .values()
+        .map(|m| m.data().id.as_str())
+        .collect();
+    assert!(
+        before.contains(&"the_dark_lord"),
+        "level 16 has Diablo: {before:?}"
+    );
+    world.keep_only_bosses();
+    let left: Vec<&str> = world
+        .monsters
+        .values()
+        .map(|m| m.data().id.as_str())
+        .collect();
+    assert!(left.contains(&"the_dark_lord"), "Diablo stays: {left:?}");
+}

@@ -167,7 +167,7 @@ pub type Result<T> = std::result::Result<T, AssetError>;
 /// A fully decoded sprite file: every frame of every group as an image.
 #[derive(Debug, Clone)]
 pub struct Animation {
-    /// `groups[g][f]` is frame `f` of group `g` (e.g. `g` = direction).
+    /// `groups[g][f]` is frame `f` of group `g` (for example `g` = direction).
     pub groups: Vec<Vec<IndexedImage>>,
 }
 
@@ -347,7 +347,7 @@ impl Assets {
         Ok(palette)
     }
 
-    /// A color translation table (`.trn`), e.g. a monster variant's colors.
+    /// A color translation table (`.trn`), for example a monster variant's colors.
     /// Not cached: it's 256 bytes and only needed while loading.
     pub fn translation(&mut self, name: &str) -> Result<Translation> {
         let data = self.read(name)?;
@@ -530,7 +530,7 @@ mod tests {
         );
     }
 
-    /// Tests against the real archive; skipped when it's missing (e.g. on CI).
+    /// Tests against the real archive; skipped when it's missing (for example on CI).
     fn real_assets() -> Option<Assets> {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         match Assets::open(&dir) {

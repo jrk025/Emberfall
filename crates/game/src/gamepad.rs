@@ -122,7 +122,7 @@ impl Pad {
         self.left = (right, up);
     }
 
-    /// Lets go of everything, e.g. when the window loses the focus.
+    /// Lets go of everything, for example when the window loses the focus.
     pub fn release_all(&mut self) {
         let held = self.held.drain();
         self.events.extend(held.map(|button| (button, false)));
@@ -251,9 +251,15 @@ impl Gamepad {
     /// Takes in what happened in the last `elapsed`. Without the `focus` the
     /// pads are meant for another program.
     pub fn update(&mut self, elapsed: Duration, focus: bool) {
+        self.read_pads(focus);
+        // After the real pads, so that one lying still can't undo the steps.
         if let Some(script) = &mut self.script {
             script.play(elapsed, &mut self.pad);
         }
+    }
+
+    /// Takes in what the real pads did.
+    fn read_pads(&mut self, focus: bool) {
         let Some(source) = &mut self.source else {
             return;
         };
@@ -350,6 +356,10 @@ impl Script {
         if let Some((step, left)) = &mut self.now {
             if *left > elapsed {
                 *left -= elapsed;
+                // Held all along, whatever a real pad said meanwhile.
+                if step.stick != (0.0, 0.0) {
+                    pad.push_left(step.stick.0, step.stick.1);
+                }
                 return;
             }
             for &button in &step.buttons {

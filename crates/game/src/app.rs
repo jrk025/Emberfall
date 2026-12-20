@@ -19,6 +19,9 @@ mod old_files;
 mod pad;
 mod party;
 mod pause;
+mod pit;
+mod stash;
+mod windows;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -43,6 +46,7 @@ use d1_core::monster::MonsterId;
 use d1_core::player::Player;
 use d1_core::quest::Quests;
 use d1_core::rng::Rng;
+use d1_core::rules::Rules;
 use d1_core::sandbox::Sandbox;
 use d1_core::shop::{Place, Shops};
 use d1_core::sound::{self, Music};
@@ -50,7 +54,7 @@ use d1_core::speech::{self, HeroLine};
 use d1_core::spell::{self as spells, CastError, Source, Spell};
 use d1_core::talk::{Talk, Townsperson};
 use d1_core::time::FixedTimestep;
-use d1_core::world::{Area, Arrival, Order, Target, World, WorldEvent};
+use d1_core::world::{Area, Arrival, CATHEDRAL_WALLS, Order, Target, World, WorldEvent};
 use d1_formats::Wav;
 use d1_render::layout::{self, CLASSIC_SIZE, ClassicScaling, DisplayMode, ScreenRect};
 use d1_render::{
@@ -78,6 +82,7 @@ use self::interlude::{Job, Loading};
 use self::keeping::cannot_save;
 use self::pad::PadPlay;
 use self::party::Party;
+use crate::afterglow;
 use crate::automap_view;
 use crate::blood::Blood;
 use crate::blood_shapes;
@@ -90,7 +95,7 @@ use crate::files::SaveFolder;
 use crate::gamepad::{Gamepad, Script};
 use crate::gold_split::{GoldSplit, KeyResult};
 use crate::hud;
-use crate::hud_motion::{HudMotion, Wanted, left_of_place};
+use crate::hud_motion::{HudMotion, Wanted, whole_pixels, window_motion};
 use crate::input::{Action, Input, is_system_key};
 use crate::item_names::{self, ItemName};
 use crate::item_view::{self, ItemSprites, PanelState, Spot};
@@ -104,6 +109,7 @@ use crate::speech_view::SpeechBox;
 use crate::spell_view;
 use crate::stats::{FrameStats, FrameTime, Parts};
 use crate::world_view::{self, AreaSprites, HeroLook, PlayerSprites, Recolors};
+use windows::{Pane, draw_handle};
 
 /// Start-up options (from the command line).
 #[derive(Debug, Clone)]
@@ -139,6 +145,10 @@ pub struct Options {
     pub peaceful: bool,
     /// Debug: no monsters but the bosses (unique monsters), to try them out.
     pub only_bosses: bool,
+    /// Debug: the hero wears some of the best unique items.
+    pub gear: bool,
+    /// Debug: the hero starts next to Diablo, or else the first boss.
+    pub by_boss: bool,
     /// No sound.
     pub mute: bool,
     /// Which class the hero is.
@@ -157,6 +167,8 @@ pub struct Options {
     pub hero_level: i32,
     /// Debug: nothing takes life from the hero, in new and saved games.
     pub immortal: bool,
+    /// Debug: this much more gold in the pack when a game starts.
+    pub gold: i32,
     /// Debug: learn this spell and keep casting it at monsters.
     pub autocast: Option<Spell>,
     /// Debug: act as if the mouse were over this square (for checking
@@ -168,6 +180,8 @@ pub struct Options {
     /// Debug: remember the mouse position when it leaves the window, so a
     /// test script can send mouse messages without moving the real mouse.
     pub keep_mouse: bool,
+    /// Debug: don't draw where the gamepad points (for recordings).
+    pub no_pointer: bool,
     /// Debug: what to do with a gamepad, for trying it out without one.
     pub pad: Option<Script>,
 }
@@ -205,6 +219,45 @@ const NO_CREDITS: [&str; 4] = [
 ];
 /// How long "no automap in town" is shown, in ticks.
 const NOTICE_TICKS: u64 = 40;
+/// Said when Cain's bounty is done; it stays up longer (6 seconds).
+const BOUNTY_DONE: &str = "BOUNTY DONE: SEE CAIN";
+const BOUNTY_DONE_TICKS: u64 = 120;
+/// A night at Ogden's (seconds): the HUD fades away, the screen goes dark,
+/// stays so and lights up again, then the HUD comes back and the hero is told.
+const REST_HUD: f32 = 0.6;
+const REST_DARKEN: f32 = 1.5;
+const REST_DARK: f32 = 1.0;
+const REST_LIGHTEN: f32 = 1.5;
+const RESTED: &str = "YOU FEEL WELL RESTED: MORE EXPERIENCE FOR A WHILE";
+
+/// The whole night at Ogden's.
+const REST_NIGHT: f32 = REST_HUD + REST_DARKEN + REST_DARK + REST_LIGHTEN + REST_HUD;
+
+/// How much of the HUD shows `seconds` into a night at Ogden's (0 to 1).
+fn rest_hud(seconds: f32) -> f32 {
+    let back = REST_NIGHT - REST_HUD;
+    if seconds < REST_HUD {
+        1.0 - seconds / REST_HUD
+    } else if seconds < back {
+        0.0
+    } else {
+        ((seconds - back) / REST_HUD).min(1.0)
+    }
+}
+
+/// How dark the screen is `seconds` into a night at Ogden's (0 to 1).
+fn rest_shade(seconds: f32) -> f32 {
+    let seconds = seconds - REST_HUD;
+    if seconds <= 0.0 {
+        0.0
+    } else if seconds < REST_DARKEN {
+        seconds / REST_DARKEN
+    } else if seconds < REST_DARKEN + REST_DARK {
+        1.0
+    } else {
+        (1.0 - (seconds - REST_DARKEN - REST_DARK) / REST_LIGHTEN).max(0.0)
+    }
+}
 /// How often the hero is saved who plays with others.
 const KEEP_EVERY: Duration = Duration::from_secs(60);
 /// The sky's light over the town: a little less and cooler than the original's
@@ -342,12 +395,17 @@ impl Graphics {
     }
 }
 
-/// The last touches on the world seen through `view`.
-fn look_of(view: &View) -> Look {
+/// The last touches on the world seen through `view`. The settings' sliders
+/// go from none to twice as much (0.5 is as made).
+fn look_of(view: &View, settings: &DisplaySettings) -> Look {
     Look {
         // Seen in red everything would shine.
-        strength: if view.recolor == 0 { 0.42 } else { 0.0 },
-        corners: 0.18,
+        strength: if view.recolor == 0 {
+            0.84 * settings.glow
+        } else {
+            0.0
+        },
+        corners: 0.36 * settings.dark_corners,
         _pad: [0.0; 2],
     }
 }
@@ -419,6 +477,8 @@ pub struct App {
     /// and where that answer comes from while it is awaited.
     update: Option<String>,
     update_news: Option<std::sync::mpsc::Receiver<String>>,
+    /// Looks for games on the home network while the game list is open.
+    finder: Option<d1_net::Finder>,
     /// The menu over the game, or the options over the main menu.
     game_menu: Option<GameMenu>,
     /// The loading screen, if one is up.
@@ -484,6 +544,12 @@ pub struct App {
     hover_monster: Option<MonsterId>,
     /// The character panel is open (C).
     panel_open: bool,
+    /// The stash in town is open (beside the inventory).
+    stash_open: bool,
+    /// A trip into the pit, while the hero is down there.
+    pit: Option<pit::PitRun>,
+    /// The stash, once read from its file in this game.
+    stash: Option<d1_core::stash::Stash>,
     /// The inventory panel is open (I).
     inventory_open: bool,
     /// The open "how much gold" box on the inventory panel.
@@ -493,6 +559,9 @@ pub struct App {
     /// The last click was used by a menu or to drop an item: holding the
     /// button down mustn't walk until it's let go.
     wait_release: bool,
+    /// The window being moved by its handle, and where on it the mouse
+    /// took it (from its top-left corner).
+    dragging: Option<(Pane, (f32, f32))>,
     /// The floor item under the mouse, by index into the world's items.
     hover_item: Option<usize>,
     /// The dungeon object under the mouse (by index into the world's list).
@@ -523,14 +592,27 @@ pub struct App {
     speech: Option<SpeechBox>,
     /// The quest log is open (Q).
     quest_log_open: bool,
+    /// The quest log's place shows the hero stats instead.
+    hero_stats: bool,
+    /// The twists picked in the menu for the game about to begin.
+    next_rules: Rules,
+    /// After the ending: the hero's file and the difficulty they may go on to.
+    go_on: Option<(String, Difficulty)>,
     /// The Cathedral Map is shown (any click or key closes it).
     town_map_shown: bool,
     /// The marked line of the quest log.
     quest_line: usize,
+    /// Cain's bounty was done when last looked at (so it is told once).
+    bounty_told: bool,
+    /// The night at Ogden's going by: since when, and whether waking up
+    /// was told.
+    resting: Option<(Instant, bool)>,
     /// The sound output (`None`: silent).
     audio: Option<Audio>,
     /// See [`Options::keep_mouse`].
     keep_mouse: bool,
+    /// See [`Options::no_pointer`].
+    no_pointer: bool,
     /// See [`Options::sound_log`].
     sound_log: bool,
     /// Sound files that couldn't be read (not tried again).
@@ -590,6 +672,8 @@ pub struct App {
     /// This frame's darkness level of every pillar (reused).
     light_map: LightMap,
     light_field: LightField,
+    /// Spell light that fades where its missile went (smooth light only).
+    afterglow: afterglow::Afterglow,
     benchmark: Option<Benchmark>,
     /// Set when the game had to stop because of an error.
     pub error: Option<String>,
@@ -608,6 +692,8 @@ impl App {
         app.gamepad = gamepad;
         if !menu {
             app.tell_if_na_kruls_room_is_missing();
+            // Debug (--gold): games from the menus get it as they begin.
+            app.world.player.stats.inventory.add_gold(app.options.gold);
         }
         if menu {
             let first = match app.options.launcher {
@@ -668,6 +754,12 @@ impl App {
         } else if options.only_bosses {
             world.keep_only_bosses();
         }
+        if options.gear {
+            wear_best(&mut world.player.stats, &mut Rng::new(seed));
+        }
+        if options.by_boss {
+            world.start_beside_boss();
+        }
         let size = if options.benchmark.is_some() {
             BENCHMARK_WORLD_SIZE
         } else {
@@ -683,6 +775,7 @@ impl App {
             menu: None,
             update: None,
             update_news: None,
+            finder: None,
             game_menu: None,
             loading: None,
             cinema: None,
@@ -718,10 +811,14 @@ impl App {
             hover: None,
             hover_monster: None,
             panel_open: false,
+            stash_open: false,
+            pit: None,
+            stash: None,
             inventory_open: false,
             gold_split: None,
             held: None,
             wait_release: false,
+            dragging: None,
             hover_item: None,
             hover_object: None,
             hover_way: None,
@@ -737,10 +834,16 @@ impl App {
             visited: HashMap::new(),
             speech: None,
             quest_log_open: false,
+            hero_stats: false,
+            next_rules: Rules::default(),
+            go_on: None,
             town_map_shown: false,
             quest_line: 0,
+            bounty_told: false,
+            resting: None,
             audio: None,
             keep_mouse: options.keep_mouse,
+            no_pointer: options.no_pointer,
             sound_log: options.sound_log,
             missing_sounds: HashSet::new(),
             automap_open: false,
@@ -775,6 +878,7 @@ impl App {
             visible: Vec::new(),
             light_map: LightMap::new(0),
             light_field: LightField::new(),
+            afterglow: afterglow::Afterglow::default(),
             error: None,
             report: None,
             options,
@@ -1085,7 +1189,8 @@ impl App {
             self.keep_friend();
         }
         self.refresh_spell();
-        if !self.menu_in_front() {
+        // (Nothing can be done while the night goes by.)
+        if !self.menu_in_front() && self.resting.is_none() {
             self.handle_mouse();
         }
         self.pad_tick();
@@ -1106,14 +1211,48 @@ impl App {
         for event in self.advance_world() {
             self.react(event);
         }
+        self.check_stash();
+        self.check_pit();
+        self.check_bounty();
+        self.check_rest();
         self.play_sounds();
         self.sandbox.tick();
+    }
+
+    /// The night at Ogden's: once the HUD comes back the hero is told they
+    /// are rested; then it is over.
+    fn check_rest(&mut self) {
+        let Some((since, told)) = self.resting else {
+            return;
+        };
+        let seconds = since.elapsed().as_secs_f32();
+        if seconds >= REST_NIGHT - REST_HUD && !told {
+            self.notice = Some((self.world.ticks(), RESTED));
+            self.menu_sound("gshrine");
+            self.resting = Some((since, true));
+        }
+        if seconds >= REST_NIGHT {
+            self.resting = None;
+        }
+    }
+
+    /// Tells the player once when Cain's bounty is done.
+    fn check_bounty(&mut self) {
+        let hero = &self.world.player.stats;
+        let done = hero.bounty.as_ref().is_some_and(|b| b.is_done(hero));
+        if done && !self.bounty_told {
+            self.notice = Some((self.world.ticks(), BOUNTY_DONE));
+            // The shrine sound from the game.
+            self.menu_sound("gshrine");
+        }
+        self.bounty_told = done;
     }
 
     /// Does what `event` asks for.
     fn react(&mut self, event: WorldEvent) {
         match event {
             WorldEvent::Talk(index) => self.talk(index),
+            WorldEvent::OpenStash => self.open_stash(),
             WorldEvent::Travel(area, arrival) => {
                 self.pending_area = Some((area, arrival));
             }
@@ -1125,13 +1264,22 @@ impl App {
                     self.drop_held();
                 }
                 self.close_panels();
+                // In the pit the hero wakes in town instead.
+                if self.falls_in_pit() {
+                    return;
+                }
+                self.bury_hardcore_hero();
                 self.open_game_menu();
             }
+            WorldEvent::WaveBegins => self.wave_begins(),
             WorldEvent::Revived => {
                 self.dead = false;
                 self.close_game_menu();
             }
-            WorldEvent::Victory => self.play_ending(),
+            WorldEvent::Victory => {
+                self.win();
+                self.play_ending();
+            }
             WorldEvent::PickedUp => {}
             WorldEvent::NoRoom => {
                 self.hero_refuses(HeroLine::CantCarryMore);
@@ -1209,6 +1357,7 @@ impl App {
         let usable = !self.menu_in_front() && self.held.is_none() && self.shop.is_none();
         let wanted = Wanted {
             character: self.panel_open,
+            stash: self.stash_open,
             quests: self.quest_log_open,
             inventory: self.inventory_open,
             book: self.spell_book_open,
@@ -1291,6 +1440,7 @@ impl App {
     fn menu_frame(&mut self, elapsed: Duration, event_loop: &ActiveEventLoop) {
         self.look_for_answer(event_loop);
         self.look_for_update();
+        self.look_for_games();
         if self.game_menu.is_some() {
             self.use_game_menu_mouse(true, event_loop);
             if let Some(menu) = &mut self.menu {
@@ -1307,6 +1457,9 @@ impl App {
         });
         if let Some(menu) = &mut self.menu {
             menu.advance(elapsed.as_secs_f32());
+            if let Some(point) = point {
+                menu.hover(point);
+            }
             if clicked && let Some(point) = point {
                 let event = menu.click(point);
                 self.handle_menu_event(event, event_loop);
@@ -1391,6 +1544,7 @@ impl App {
             }
             MenuEvent::StartOver(file, difficulty) => {
                 self.menu_sound("menu_select");
+                self.next_rules = self.menu.as_ref().map(Menu::rules).unwrap_or_default();
                 let job = Job::StartOver(file, difficulty);
                 let picture = self.starting_picture(&job);
                 self.load_behind(picture, job, event_loop);
@@ -1413,9 +1567,10 @@ impl App {
                 self.menu_sound("menu_select");
                 self.joining = None;
             }
-            MenuEvent::Start(class, name, difficulty) => {
+            MenuEvent::Start(class, name, difficulty, hardcore) => {
                 self.menu_sound("menu_select");
-                let job = Job::NewHero(class, name, difficulty);
+                self.next_rules = self.menu.as_ref().map(Menu::rules).unwrap_or_default();
+                let job = Job::NewHero(class, name, difficulty, hardcore);
                 let picture = self.starting_picture(&job);
                 self.load_behind(picture, job, event_loop);
             }
@@ -1446,9 +1601,12 @@ impl App {
         class: Class,
         name: String,
         difficulty: Difficulty,
+        hardcore: bool,
     ) -> Result<(), String> {
         let mut next = self.new_game(class, difficulty)?;
+        next.world.quests.rules = self.next_rules;
         next.world.player.stats.name = name;
+        next.world.player.stats.hardcore = hardcore;
         self.play_game(next)?;
         if let Err(e) = self.save_game() {
             self.notice = Some((self.world.ticks(), cannot_save(&e)));
@@ -1492,6 +1650,7 @@ impl App {
         next.pad_play = std::mem::take(&mut self.pad_play);
         next.focused = self.focused;
         next.keep_mouse = self.keep_mouse;
+        next.no_pointer = self.no_pointer;
         next.wait_release = true; // the click on the menu doesn't walk
     }
 
@@ -1501,6 +1660,12 @@ impl App {
         next.graphics = self.graphics.take();
         self.hand_on(&mut next);
         *self = next;
+        // Debug (--gold): as much as fits in the pack.
+        self.world
+            .player
+            .stats
+            .inventory
+            .add_gold(self.options.gold);
         if let Some(g) = &mut self.graphics {
             g.load_game(&mut self.assets, &self.world, self.settings.gamma)?;
         }
@@ -1545,9 +1710,18 @@ impl App {
         // The quests travel with the hero; the town or dungeon level left
         // counts as visited.
         let mut quests = self.world.quests.clone();
-        if !matches!(self.world.area, Area::Quest(_)) {
+        if !matches!(self.world.area, Area::Quest(_) | Area::Pit) {
             quests.leave(self.world.depth());
         }
+        // The pit has its own difficulty; the game's comes back after.
+        if let Some(difficulty) = self.difficulty_in(area) {
+            quests.difficulty = difficulty;
+        }
+        // Each trip into the pit brings other monsters.
+        let seed = match area {
+            Area::Pit => self.seed ^ self.world.ticks().wrapping_mul(0x9e37_79b9_7f4a_7c15),
+            _ => self.seed,
+        };
         // Levels stay as they were left (like the original in single
         // player): a level seen before is taken back out of `visited`.
         let next = match self.visited.remove(&area) {
@@ -1557,14 +1731,19 @@ impl App {
                 world.arrived();
                 world
             }
-            None => World::load_with(&mut self.assets, area, arrival, self.seed, &quests)
+            None => World::load_with(&mut self.assets, area, arrival, seed, &quests)
                 .map_err(|e| e.to_string())?,
         };
         let mut left = std::mem::replace(&mut self.world, next);
         // Whatever was being said there is cut short.
         left.speech_over();
         self.close_speech();
-        self.visited.insert(left.area, left);
+        // The pit is made anew for each trip.
+        if left.area == Area::Pit {
+            self.left_pit();
+        } else {
+            self.visited.insert(left.area, left);
+        }
         self.world.player.stats = hero;
         if let Arrival::Portal(own) = arrival {
             self.world.arrive_by_portal();
@@ -1644,7 +1823,7 @@ impl App {
                     self.shops.stock_for_friends(&mut self.shop_rng);
                 }
             }
-            Area::Quest(_) => {}
+            Area::Quest(_) | Area::Pit => {}
         }
         self.close_shop();
     }
@@ -1661,6 +1840,12 @@ impl App {
         else {
             return;
         };
+        // The grave keeper has no voice: his menu opens at once.
+        if who == Townsperson::GraveKeeper {
+            self.shop = Some(Store::new(Keeper::Grave, self.town_view()));
+            self.close_panels();
+            return;
+        }
         let talk = self.world.talk_with(index);
         self.answer(who, talk);
     }
@@ -1865,6 +2050,7 @@ impl App {
     /// Closes the side panels and the spell list.
     fn close_panels(&mut self) {
         self.inventory_open = false;
+        self.stash_open = false;
         self.panel_open = false;
         self.quest_log_open = false;
         self.spell_book_open = false;
@@ -2213,11 +2399,23 @@ impl App {
             match action {
                 // Esc closes what is open first, then leaves the game.
                 Action::Quit if self.speech.is_some() => self.close_speech(),
+                Action::Quit if self.stash_open => self.stash_open = false,
                 Action::Quit if self.quest_log_open => self.quest_log_open = false,
+                Action::ToggleHeroStats => {
+                    let showing = self.quest_log_open && self.hero_stats;
+                    self.quest_log_open = !showing;
+                    self.hero_stats = !showing;
+                    self.panel_open = false;
+                    self.stash_open = false;
+                }
                 Action::ToggleQuestLog => {
-                    self.quest_log_open = !self.quest_log_open;
+                    // From the stats page Q goes to the quests.
+                    self.quest_log_open = !self.quest_log_open || self.hero_stats;
+                    self.hero_stats = false;
                     self.quest_line = 0;
-                    self.panel_open = false; // both are on the left
+                    // All three are on the left.
+                    self.panel_open = false;
+                    self.stash_open = false;
                 }
                 Action::Quit if self.spell_list_open => self.spell_list_open = false,
                 Action::Quit if self.choosing.is_some() => self.choosing = None,
@@ -2244,6 +2442,7 @@ impl App {
                 Action::ToggleCharacter => {
                     self.panel_open = !self.panel_open;
                     self.quest_log_open = false;
+                    self.stash_open = false;
                 }
                 Action::Quit if self.benchmark.is_some() => event_loop.exit(),
                 Action::Quit => self.open_game_menu(),
@@ -2328,6 +2527,8 @@ impl App {
                 0
             },
             sky: None,
+            tall: [0.0; 4],
+            smooth: false,
         };
         (view, view_size)
     }
@@ -2434,9 +2635,14 @@ impl App {
             && self.shop.is_none()
     }
 
+    /// Where the control panel is.
+    fn control_panel(&self) -> Option<ControlPanel> {
+        Some(ControlPanel::new(self.ui_frame()?.size))
+    }
+
     /// The part of the control panel under `point` (UI units).
     fn panel_spot(&self, point: (f32, f32)) -> Option<PanelSpot> {
-        let panel = ControlPanel::new(self.ui_frame()?.size);
+        let panel = self.control_panel()?;
         panel.spot_at(point, self.level_up_shown())
     }
 
@@ -2477,6 +2683,7 @@ impl App {
     /// the mouse is released on the button. Returns true if one uses the
     /// mouse.
     fn use_plus_buttons(&mut self, point: Option<(f32, f32)>, clicked: bool, held: bool) -> bool {
+        let point = point.map(|p| self.in_window(Pane::Character, p));
         let hero = &mut self.world.player.stats;
         let stat = point
             .filter(|_| self.panel_open)
@@ -2502,7 +2709,7 @@ impl App {
         if !self.spell_list_open {
             return None;
         }
-        let place = ControlPanel::new(self.ui_frame()?.size);
+        let place = self.control_panel()?;
         SpellList::new(&self.world.player.stats, &place).choice_at(self.ui_cursor()?)
     }
 
@@ -2515,6 +2722,7 @@ impl App {
         let point = self.ui_cursor().filter(|_| self.held.is_none())?;
         if self.spell_book_open {
             let book = SpellBook::new(self.ui_frame()?.size, self.hellfire());
+            let point = self.in_window(Pane::Book, point);
             if book.contains(point) {
                 return book.spell_at(point, self.spell_page, &self.world.player.stats);
             }
@@ -2613,6 +2821,21 @@ impl App {
             if let Some(item) = item {
                 return item_text::description(hero, item);
             }
+            if self.stash_open && item_view::on_stash_gold(self.in_window(Pane::Stash, point)) {
+                return vec![
+                    ("CLICK TO TAKE GOLD OUT".to_string(), TextColor::White),
+                    (
+                        "GOLD PUT IN THE STASH IS KEPT HERE".to_string(),
+                        TextColor::White,
+                    ),
+                ];
+            }
+            let stashed = self.stash.as_ref().zip(self.stash_hover(Some(point)));
+            if let Some((stash, cell)) = stashed
+                && let Some(index) = stash.item_at(cell)
+            {
+                return item_text::description(hero, &stash.items()[index].item);
+            }
         }
         if let Some(towner) = self.hover.and_then(|i| self.world.towners.get(i)) {
             return one(towner.data.name.clone(), TextColor::White);
@@ -2651,7 +2874,8 @@ impl App {
             return; // the click just closes the text box
         }
         if self.dead {
-            if clicked {
+            // (One who fell in the pit wakes in town by themselves.)
+            if clicked && !self.fallen_in_pit() {
                 self.open_game_menu();
             }
             return;
@@ -2695,23 +2919,36 @@ impl App {
             }
             return;
         }
-        if self.use_panel(point, clicked, held) || self.use_plus_buttons(point, clicked, held) {
+        if self.drag_window(point, clicked, held)
+            || self.use_panel(point, clicked, held)
+            || self.use_plus_buttons(point, clicked, held)
+        {
+            return;
+        }
+        if self.stash_open
+            && let Some(point) = point
+            && item_view::stash_contains(self.in_window(Pane::Stash, point))
+        {
+            if clicked {
+                self.wait_release = true;
+                self.click_stash(point);
+            }
             return;
         }
         if self.quest_log_open
-            && let Some(point) = point
+            && let Some(point) = point.map(|p| self.in_window(Pane::Quests, p))
             && QuestLog::contains(point)
         {
             if clicked {
                 self.wait_release = true;
-                if let Some(line) = QuestLog::new(&self.world.quests).line_at(point) {
+                if let Some(line) = self.quest_log().line_at(point).filter(|_| !self.hero_stats) {
                     self.open_quest(line);
                 }
             }
             return;
         }
         if self.spell_book_open
-            && let Some(point) = point
+            && let Some(point) = point.map(|p| self.in_window(Pane::Book, p))
             && let Some(frame) = self.ui_frame()
             && SpellBook::new(frame.size, self.hellfire()).contains(point)
         {
@@ -2785,7 +3022,10 @@ impl App {
                 self.order(Order::TalkTo(index));
             }
         } else if let Some(index) = self.hover_object {
-            if clicked {
+            let stash = self.world.objects[index].what == d1_core::object::What::Stash;
+            if clicked && stash && self.party.is_some() {
+                self.open_stash(); // says it is only for playing alone
+            } else if clicked {
                 self.order(Order::Operate(index));
             }
         } else if let Some(index) = self.hover_item {
@@ -2799,33 +3039,41 @@ impl App {
 
     /// Where the inventory panel and belt are on screen.
     fn item_layout(&self) -> Option<item_view::Layout> {
-        Some(item_view::Layout::new(self.ui_frame()?.size))
+        let place = self.control_panel()?;
+        let mut layout = item_view::Layout::new(self.ui_frame()?.size, &place);
+        let [dx, dy] = self.window_offset(Pane::Inventory);
+        layout.panel = [layout.panel[0] + dx, layout.panel[1] + dy];
+        Some(layout)
     }
 
     /// True if `point` (UI units) is on a panel, the belt or a shop.
     fn over_ui(&self, point: (f32, f32)) -> bool {
-        let on_log = self.quest_log_open && QuestLog::contains(point);
+        let on_log = self.quest_log_open && QuestLog::contains(self.in_window(Pane::Quests, point));
         let on_items = self.item_layout().is_some_and(|l| {
             l.spot_at(point, self.inventory_open).is_some()
                 || (self.inventory_open && l.panel_contains(point))
         });
         let on_panel = self.panel_spot(point).is_some()
-            || self
-                .ui_frame()
-                .is_some_and(|f| ControlPanel::new(f.size).contains(point));
+            || self.control_panel().is_some_and(|p| p.contains(point));
         let on_book = self.spell_book_open
-            && self
-                .ui_frame()
-                .is_some_and(|f| SpellBook::new(f.size, self.hellfire()).contains(point));
+            && self.ui_frame().is_some_and(|f| {
+                SpellBook::new(f.size, self.hellfire()).contains(self.in_window(Pane::Book, point))
+            });
         let on_chat = self
             .ui_frame()
             .is_some_and(|f| self.chat.contains(point, f.size));
+        let on_character =
+            self.panel_open && CharacterPanel::contains(self.in_window(Pane::Character, point));
+        let on_stash =
+            self.stash_open && item_view::stash_contains(self.in_window(Pane::Stash, point));
         on_panel
+            || on_stash
             || on_chat
             || on_book
             || on_log
             || on_items
-            || (self.panel_open && CharacterPanel::contains(point))
+            || on_character
+            || self.handle_at(point).is_some()
     }
 
     /// A left click on the inventory panel or belt: pick up / put down /
@@ -3025,8 +3273,18 @@ impl App {
             }
             return !is_settings_key(key);
         }
-        let lines = QuestLog::new(&self.world.quests).under_way();
-        if !self.quest_log_open || self.free_camera || lines == 0 {
+        // Left and right switch between the quests and the hero stats (the
+        // gamepad's D-pad sends these, its only way to the stats page).
+        if self.quest_log_open
+            && !self.free_camera
+            && matches!(key, KeyCode::ArrowLeft | KeyCode::ArrowRight)
+        {
+            self.hero_stats = !self.hero_stats;
+            self.menu_sound("menu_move");
+            return true;
+        }
+        let lines = self.quest_log().under_way();
+        if !self.quest_log_open || self.hero_stats || self.free_camera || lines == 0 {
             return false;
         }
         match store_key {
@@ -3042,11 +3300,16 @@ impl App {
         true
     }
 
+    /// The quest log, with Cain's bounty under way at the bottom.
+    fn quest_log(&self) -> QuestLog {
+        quest_log_of(&self.world)
+    }
+
     /// Closes the quest log and repeats what was said about the quest on
     /// `line`.
     fn open_quest(&mut self, line: usize) {
         self.menu_sound("menu_select");
-        if let Some(quest) = QuestLog::new(&self.world.quests).quest(line) {
+        if let Some(quest) = self.quest_log().quest(line) {
             self.show_speech(self.world.quests.log_line(quest));
         }
         self.quest_log_open = false;
@@ -3085,6 +3348,16 @@ impl App {
             }
             // The menu comes back once they are done talking.
             StoreEvent::Say(id) => self.show_speech(id),
+            StoreEvent::EnterPit(difficulty) => {
+                self.close_shop();
+                self.menu_sound("menu_select");
+                self.enter_pit(difficulty);
+            }
+            StoreEvent::BoxOpened => self.menu_sound("chest"),
+            StoreEvent::Rested => {
+                self.close_shop();
+                self.resting = Some((Instant::now(), false));
+            }
         }
     }
 
@@ -3099,7 +3372,8 @@ impl App {
     /// when there is room for the box with its powers.
     fn hovered_unique(&self) -> Option<Item> {
         let layout = self.item_layout()?;
-        let room = layout.panel[0] >= 640.0 || !(self.panel_open || self.quest_log_open);
+        let left = self.panel_open || self.quest_log_open || self.stash_open;
+        let room = layout.panel[0] >= 640.0 || !left;
         let point = self.ui_cursor().filter(|_| room && self.held.is_none())?;
         let spot = layout.spot_at(point, self.inventory_open)?;
         let item = item_view::item_at_spot(&self.world.player.stats, spot)?;
@@ -3205,6 +3479,13 @@ impl App {
         let world_zoom = self.settings.effective_world_zoom(screen.1);
         let ui_scale = self.settings.effective_ui_scale(screen);
         let ui_frame = self.settings.ui_frame(screen);
+        // What slides moves by whole pixels of where the UI is drawn: the
+        // screen in widescreen, the 640×480 picture in classic mode.
+        let ui_pixel = match self.settings.display_mode {
+            DisplayMode::Widescreen => ui_scale,
+            DisplayMode::Classic => 1.0,
+        };
+        let slide = |units: f32| whole_pixels(units, ui_pixel);
         let info = self.info_lines();
         let values = self.menu_values();
         let level_up = self.level_up_shown();
@@ -3219,6 +3500,13 @@ impl App {
         };
         let (mut view, view_size) = self.world_view(screen, alpha);
         let hellfire = self.hellfire();
+        // Where the windows were moved to (MOVE WINDOWS), and the
+        // inventory's place with them.
+        let moving = self.windows_move();
+        let offsets = Pane::ALL.map(|w| self.window_offset(w));
+        let lit = Pane::ALL.map(|w| self.handle_lit(w));
+        let items = self.item_layout();
+        let stash_hover = self.stash_hover(self.ui_cursor());
         let Some(g) = self.graphics.as_mut() else {
             return;
         };
@@ -3263,13 +3551,21 @@ impl App {
         let time = self.world.ticks() as f64 + f64::from(alpha);
         let smooth = self.settings.smooth_light;
         view.sky = (smooth && in_town).then_some(EVENING);
+        view.tall = if in_town { CATHEDRAL_WALLS } else { [0.0; 4] };
+        view.smooth = self.settings.smooths_pictures();
         let light = if smooth {
             let [x, y, w, h] = world_rect;
             let center = grid_position(Vec2::new(x + w / 2.0, y + h / 2.0));
             // The farthest pillar in view, and the walls that reach into it.
             let reach = (w / PILLAR_WIDTH + h / PILLAR_HEIGHT) / 2.0 + 8.0;
-            let lights = self.world.lights(alpha);
+            let mut lights = self.world.lights(alpha);
+            let flying = self.world.missile_lights(alpha).collect::<Vec<_>>();
+            let area = self.world.area;
+            lights.extend(self.afterglow.step(area, &flying, time));
+            lights.extend(self.world.flashes());
+            lights.extend_from_slice(&g.area.lava_lights);
             let level = &self.world.map.level;
+            self.light_field.look = self.settings.light_look();
             self.light_field
                 .light_up(level, &lights, time, center, reach);
             g.sprites.set_light_field(&g.gpu, self.light_field.points());
@@ -3359,7 +3655,14 @@ impl App {
         }
         let notice = self
             .notice
-            .filter(|&(at, _)| (at..at + NOTICE_TICKS).contains(&self.world.ticks()))
+            .filter(|&(at, text)| {
+                let long = if text == BOUNTY_DONE || text == RESTED {
+                    BOUNTY_DONE_TICKS
+                } else {
+                    NOTICE_TICKS
+                };
+                (at..at + long).contains(&self.world.ticks())
+            })
             .map(|(_, text)| text);
         // Nothing lies behind the menu's lines.
         if self.game_menu.is_none() && !self.paused {
@@ -3379,7 +3682,8 @@ impl App {
                 item_view::PANEL_SIZE.0 * a.shown().max(b.shown())
             };
             let free = (
-                shown(&self.motion.character, &self.motion.quests),
+                shown(&self.motion.character, &self.motion.quests)
+                    .max(item_view::PANEL_SIZE.0 * self.motion.stash.shown()),
                 ui_size.0 - shown(&self.motion.inventory, &self.motion.book),
             );
             self.life_bars
@@ -3430,23 +3734,52 @@ impl App {
             level_up,
             info: &info,
         };
-        g.panel.draw(
-            &mut self.overlay_batch,
-            &g.fonts,
-            &ControlPanel::new(ui_size),
-            &panel_view,
-        );
+        let place = ControlPanel::new(ui_size);
+        g.panel
+            .draw(&mut self.overlay_batch, &g.fonts, &place, &panel_view);
         g.wear_icons.draw(
             &mut self.overlay_batch,
             &hero.inventory,
             ui_size,
             (
-                self.panel_open || self.quest_log_open,
+                self.panel_open || self.quest_log_open || self.stash_open,
                 self.inventory_open || self.spell_book_open,
             ),
         );
-        // Panels slide in from their side of the screen and out again.
-        if self.motion.character.shown() > 0.0 {
+        // Panels slide in from their side of the screen and out again. With
+        // MOVE WINDOWS they have a handle above them to move them by, and
+        // rise and fade in where they are.
+        let items = items.unwrap_or_else(|| item_view::Layout::new(ui_size, &place));
+        let window = |which: Pane, fade: &d1_ui::Fade| {
+            window_motion(fade, which.side(), moving).map(|(by, solid)| {
+                let [dx, dy] = offsets[which as usize];
+                ([slide(by[0] + dx), slide(by[1] + dy)], solid)
+            })
+        };
+        let hero_stats = self.hero_stats;
+        let handle = |batch: &mut SpriteBatch, which: Pane| {
+            // The quest log's place may show the hero stats instead.
+            let title = match which {
+                Pane::Quests if hero_stats => "HERO STATS",
+                _ => which.title(),
+            };
+            if moving {
+                draw_handle(
+                    batch,
+                    &g.fonts,
+                    (which, title),
+                    ui_size.0,
+                    lit[which as usize],
+                );
+            }
+        };
+        let settle = |batch: &mut SpriteBatch, began: usize, (by, solid): ([f32; 2], f32)| {
+            batch.move_since(began, by);
+            if solid < 1.0 {
+                batch.fade_since(began, solid);
+            }
+        };
+        if let Some(motion) = window(Pane::Character, &self.motion.character) {
             let began = self.overlay_batch.len();
             g.character.draw(
                 &mut self.overlay_batch,
@@ -3454,11 +3787,11 @@ impl App {
                 hero,
                 self.pressed_stat,
             );
-            let by = left_of_place(&self.motion.character);
-            self.overlay_batch.move_since(began, [by, 0.0]);
+            handle(&mut self.overlay_batch, Pane::Character);
+            settle(&mut self.overlay_batch, began, motion);
         }
         let ui_mouse = self.input.cursor().map(|p| ui_frame.point(p));
-        if self.motion.book.shown() > 0.0 {
+        if let Some(motion) = window(Pane::Book, &self.motion.book) {
             let began = self.overlay_batch.len();
             g.spell_book.draw(
                 &mut self.overlay_batch,
@@ -3468,21 +3801,48 @@ impl App {
                 (hero, in_town),
                 (self.spell, &self.hotkeys),
             );
-            let by = -left_of_place(&self.motion.book);
-            self.overlay_batch.move_since(began, [by, 0.0]);
+            handle(&mut self.overlay_batch, Pane::Book);
+            settle(&mut self.overlay_batch, began, motion);
+        }
+        // The stash slides in where the character panel does.
+        let stash = window(Pane::Stash, &self.motion.stash).zip(self.stash.as_ref());
+        if let Some((motion, stash)) = stash {
+            let began = self.overlay_batch.len();
+            item_view::draw_stash(
+                &mut self.overlay_batch,
+                &g.fonts,
+                (&g.items, g.quest_log.picture()),
+                (hero, stash),
+                stash_hover,
+            );
+            handle(&mut self.overlay_batch, Pane::Stash);
+            settle(&mut self.overlay_batch, began, motion);
         }
         let ticks = self.world.ticks();
-        if self.motion.quests.shown() > 0.0 {
+        if let Some(motion) = window(Pane::Quests, &self.motion.quests) {
             let began = self.overlay_batch.len();
-            QuestLog::new(&self.world.quests).draw(
-                &mut self.overlay_batch,
-                &g.fonts.small,
-                (&g.quest_log, &g.boxes),
-                self.quest_line,
-                ticks,
-            );
-            let by = left_of_place(&self.motion.quests);
-            self.overlay_batch.move_since(began, [by, 0.0]);
+            if self.hero_stats {
+                let rows = hero_stats_rows(&self.world);
+                let font = &g.fonts.small;
+                let title = self.world.player.stats.name.to_uppercase();
+                d1_ui::quest_log::draw_hero_stats(
+                    &mut self.overlay_batch,
+                    font,
+                    &g.quest_log,
+                    &title,
+                    &rows,
+                );
+            } else {
+                quest_log_of(&self.world).draw(
+                    &mut self.overlay_batch,
+                    &g.fonts.small,
+                    (&g.quest_log, &g.boxes),
+                    self.quest_line,
+                    ticks,
+                );
+            }
+            handle(&mut self.overlay_batch, Pane::Quests);
+            settle(&mut self.overlay_batch, began, motion);
         }
         item_view::build(
             &mut self.overlay_batch,
@@ -3491,18 +3851,25 @@ impl App {
             &self.world.player.stats,
             &PanelState {
                 open: self.inventory_open,
-                aside: -left_of_place(&self.motion.inventory),
+                // The layout has the panel where it was moved to already.
+                shown: window_motion(&self.motion.inventory, 1.0, moving)
+                    .map(|(by, solid)| (by.map(slide), solid)),
                 held: self.held.as_ref(),
                 cursor: ui_mouse,
                 split: self.gold_split.as_ref(),
                 ticks: self.world.ticks(),
             },
-            ui_size,
+            (&items, &place),
         );
+        if let Some(motion) = window(Pane::Inventory, &self.motion.inventory) {
+            let began = self.overlay_batch.len();
+            handle(&mut self.overlay_batch, Pane::Inventory);
+            settle(&mut self.overlay_batch, began, motion);
+        }
         let listed = self.motion.spells.shown();
         if listed > 0.0 {
             let began = self.overlay_batch.len();
-            SpellList::new(hero, &ControlPanel::new(ui_size)).draw(
+            SpellList::new(hero, &place).draw(
                 &mut self.overlay_batch,
                 (&g.fonts.small, &g.panel.icons),
                 (hero, in_town),
@@ -3543,7 +3910,7 @@ impl App {
             speech.draw(&mut self.overlay_batch, &g.fonts, &g.boxes, ui_size);
         }
         let free = self.speech.is_none() && self.shop.is_none();
-        let panel = [ui_size.0 - item_view::PANEL_SIZE.0, 0.0];
+        let panel = items.panel;
         let mut beside = panel[0] - 6.0;
         if let Some(item) = unique.filter(|_| free) {
             g.boxes
@@ -3551,7 +3918,7 @@ impl App {
             beside = panel[0] - d1_ui::text_box::UNIQUE_REACH;
         }
         if let Some(item) = choice.filter(|_| free) {
-            let covered = if self.panel_open || self.quest_log_open {
+            let covered = if self.panel_open || self.quest_log_open || self.stash_open {
                 item_view::PANEL_SIZE.0
             } else {
                 0.0
@@ -3571,7 +3938,7 @@ impl App {
             map.draw(&mut self.overlay_batch, view_corner(ui_size));
         }
         for menu in [&self.leaving.menu, &self.game_menu].into_iter().flatten() {
-            let parts = (&g.fonts, &g.game_menu);
+            let parts = (&g.fonts, &g.game_menu, &g.boxes);
             let turn = menu_turn(self.opened);
             let view = view_corner(ui_size);
             menu.draw(&mut self.overlay_batch, parts, view, &values, turn);
@@ -3589,9 +3956,14 @@ impl App {
             g.fonts.small.draw_right(batch, &text, at, TextColor::Gold);
         }
         // The system shows the mouse, but not where a gamepad points.
-        if let Some(at) = self.pad_play.pointer.filter(|_| self.held.is_none()) {
+        let drawn = self.held.is_none() && !self.no_pointer;
+        if let Some(at) = self.pad_play.pointer.filter(|_| drawn) {
             let hand = Pointer::in_game(self.choosing);
             g.items.draw_pointer(&mut self.overlay_batch, hand, at);
+        }
+        if let Some((since, _)) = self.resting {
+            let hud = rest_hud(since.elapsed().as_secs_f32());
+            self.overlay_batch.fade_since(0, hud);
         }
         if dark > 0 {
             let all = [ui_size.0 + 1.0, ui_size.1 + 1.0];
@@ -3614,7 +3986,7 @@ impl App {
         };
         // In our own light the world goes through another image, where what
         // shines in it gets its glow.
-        let look = smooth.then(|| look_of(&view));
+        let look = smooth.then(|| look_of(&view, &self.settings));
         if look.is_some() {
             let size = match self.settings.display_mode {
                 DisplayMode::Widescreen => screen,
@@ -3639,6 +4011,8 @@ impl App {
                     scale: ui_scale,
                     recolor: 0,
                     sky: None,
+                    tall: [0.0; 4],
+                    smooth: false,
                 };
                 let (target, encoder) = frame.target_and_encoder(gpu);
                 sprites.draw(gpu, encoder, target, ui_view, &self.overlay_batch, None);
@@ -3674,6 +4048,8 @@ impl App {
                 scale: ui_scale,
                 recolor: 0,
                 sky: None,
+                tall: [0.0; 4],
+                smooth: false,
             };
             let (target, encoder) = frame.target_and_encoder(gpu);
             sprites.draw(gpu, encoder, target, ui_view, &self.debug_batch, None);
@@ -3693,7 +4069,7 @@ impl App {
         let gamma = self.settings.gamma;
         if let Some(options) = self.game_menu.as_ref().or(self.leaving.menu.as_ref()) {
             // Drawn like over the game, with the game's colors.
-            let parts = (&g.fonts, &g.game_menu);
+            let parts = (&g.fonts, &g.game_menu, &g.boxes);
             let turn = menu_turn(self.opened);
             options.draw(&mut self.overlay_batch, parts, [0.0; 2], &values, turn);
             let shown = g.reload_palette(&mut self.assets, &self.world, gamma);
@@ -3953,4 +4329,170 @@ fn is_modifier(key: KeyCode) -> bool {
         key,
         AltLeft | AltRight | ControlLeft | ControlRight | ShiftLeft | ShiftRight
     )
+}
+
+/// Debug (`--gear`): the hero wears some of the best unique items, known.
+fn wear_best(hero: &mut Character, rng: &mut Rng) {
+    use d1_core::inventory::BodySlot;
+    let uniques = &d1_core::item_data::item_tables().uniques;
+    let best = [
+        ("The Grandfather", BodySlot::LeftHand),
+        ("Stormshield", BodySlot::RightHand),
+        ("Royal Circlet", BodySlot::Head),
+        ("Arkaine's Valor", BodySlot::Chest),
+        ("Optic Amulet", BodySlot::Neck),
+        ("Ring of Engagement", BodySlot::LeftRing),
+        ("Ring of Engagement", BodySlot::RightRing),
+    ];
+    for (name, slot) in best {
+        let Some(unique) = uniques.iter().position(|u| u.name == name) else {
+            continue;
+        };
+        let mut item = Item::unique_item(unique, rng);
+        item.identified = true;
+        // What was worn there before is let go.
+        let _ = hero.inventory.wear(item, slot);
+    }
+    hero.update_gear();
+    hero.heal_fully();
+}
+
+/// The rows of the hero stats page (H).
+fn hero_stats_rows(world: &World) -> Vec<(&'static str, String)> {
+    let hero = &world.player.stats;
+    let record = &hero.record;
+    let minutes = record.played_ticks / (60 * 20);
+    let rules = world.quests.rules;
+    let mut picked = Vec::new();
+    if rules.more_gold {
+        picked.push("GOLD");
+    }
+    if rules.tough_monsters {
+        picked.push("TOUGH");
+    }
+    if rules.no_potions {
+        picked.push("NO POTIONS");
+    }
+    let rested = hero.rested_ticks.div_ceil(60 * 20);
+    vec![
+        (
+            "TIME PLAYED",
+            format!("{}H {:02}M", minutes / 60, minutes % 60),
+        ),
+        ("MONSTERS SLAIN", record.slain.to_string()),
+        ("UNIQUE MONSTERS SLAIN", record.bosses_slain.to_string()),
+        ("DEATHS", record.deaths.to_string()),
+        ("GOLD FOUND", record.gold_found.to_string()),
+        ("DEEPEST LEVEL", record.deepest.to_string()),
+        ("BOUNTIES DONE", hero.bounties_done.to_string()),
+        ("LUCKY BOXES OPENED", record.boxes_opened.to_string()),
+        ("NIGHTS AT OGDEN'S", record.rests.to_string()),
+        (
+            "RESTED",
+            if rested > 0 {
+                format!("{rested} MIN")
+            } else {
+                "NO".into()
+            },
+        ),
+        ("DIFFICULTY", world.quests.difficulty.name().to_uppercase()),
+        (
+            "GAME RULES",
+            if picked.is_empty() {
+                "NONE".into()
+            } else {
+                picked.join(", ")
+            },
+        ),
+    ]
+}
+
+/// The quest log of `world`, with Cain's bounty under way at the bottom.
+fn quest_log_of(world: &World) -> QuestLog {
+    let hero = &world.player.stats;
+    let bounty = hero.bounty.as_ref().map(|b| {
+        if b.is_done(hero) {
+            "DONE, SEE CAIN".to_string()
+        } else if b.bring.is_some() {
+            format!("BRING: {}", b.what())
+        } else {
+            format!("{}: {} OF {}", b.what(), b.slain(hero), b.count)
+        }
+    });
+    QuestLog::new(&world.quests, bounty)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_test_switches_give_a_strong_hero_next_to_diablo() {
+        let args = "--assets ../../assets --hellfire --level 16 --only-bosses --by-boss --gear \
+                    --hero-level 50 --no-movies --mute";
+        let settings = crate::settings::Settings::default();
+        let Ok(crate::Command::Run(options)) =
+            crate::parse_args(args.split_whitespace().map(String::from), &settings)
+        else {
+            panic!("the switches are known");
+        };
+        let Ok(app) = App::with_game(*options) else {
+            return; // no game files here
+        };
+        let hero = &app.world.player.stats;
+        assert_eq!((hero.level, hero.inventory.worn().count()), (50, 7));
+    }
+
+    #[test]
+    fn the_gold_switch_fills_the_pack_once() {
+        let gold_of = |args: &str| {
+            let settings = crate::settings::Settings::default();
+            let Ok(crate::Command::Run(options)) =
+                crate::parse_args(args.split_whitespace().map(String::from), &settings)
+            else {
+                panic!("the switches are known");
+            };
+            App::new(*options)
+                .ok()
+                .map(|app| app.world.player.stats.inventory.gold())
+        };
+        let plain = "--assets ../../assets --class rogue --no-movies --mute";
+        let Some(before) = gold_of(plain) else {
+            return; // no game files here
+        };
+        assert_eq!(
+            gold_of(&format!("{plain} --gold 50000")),
+            Some(before + 50_000)
+        );
+    }
+
+    #[test]
+    fn the_night_at_ogdens_darkens_and_lights_up_again() {
+        // First the HUD goes, and only then the screen darkens.
+        assert_eq!((rest_hud(0.0), rest_shade(0.0)), (1.0, 0.0));
+        assert!((rest_hud(0.3) - 0.5).abs() < 0.01);
+        assert_eq!((rest_hud(0.6), rest_shade(0.6)), (0.0, 0.0));
+        assert!((rest_shade(1.35) - 0.5).abs() < 0.01);
+        assert_eq!((rest_hud(2.6), rest_shade(2.6)), (0.0, 1.0));
+        assert!((rest_shade(3.85) - 0.5).abs() < 0.01);
+        // Light again, then the HUD comes back.
+        assert_eq!((rest_hud(4.6), rest_shade(4.6)), (0.0, 0.0));
+        assert_eq!(
+            (rest_hud(REST_NIGHT + 0.1), rest_shade(REST_NIGHT + 0.1)),
+            (1.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn the_test_gear_is_worn_and_works() {
+        let mut hero = Character::starting_in(Class::Warrior, false);
+        hero.rise_to(50);
+        wear_best(&mut hero, &mut Rng::new(1));
+        let worn: Vec<_> = hero.inventory.worn().collect();
+        assert_eq!(worn.len(), 7);
+        assert!(
+            worn.iter()
+                .all(|(_, item)| item.powers_work() && item.identified)
+        );
+    }
 }

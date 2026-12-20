@@ -194,6 +194,8 @@ pub enum What {
     PurifyingSpring,
     /// The murky pool: Infravision.
     MurkyPool,
+    /// The stash in town (our own): the game opens its window.
+    Stash,
     /// The fountain of tears: one stat down, another up.
     Tears {
         /// The stat that goes down (0 strength … 3 vitality).
@@ -345,6 +347,7 @@ impl Object {
             "blood_fountain" => What::BloodFountain,
             "purifying_spring" => What::PurifyingSpring,
             "murky_pool" => What::MurkyPool,
+            "stash" => What::Stash,
             "fountain_of_tears" => {
                 let roll = rnd(rng, 12) as u8;
                 let down = roll / 3;
@@ -476,7 +479,7 @@ impl Object {
     /// True if clicking it does something.
     pub fn can_use(&self) -> bool {
         match self.what {
-            What::Door(_) | What::BloodFountain | What::PurifyingSpring => true,
+            What::Door(_) | What::BloodFountain | What::PurifyingSpring | What::Stash => true,
             // Books can be read again.
             What::Quest(
                 QuestThing::Book { .. }
@@ -661,7 +664,8 @@ impl Object {
                 self.frame += 1;
                 out.push(Outcome::Switched);
             }
-            What::Barrel { .. } | What::Crux | What::Plain => {}
+            // The world opens the stash before it gets here.
+            What::Barrel { .. } | What::Crux | What::Plain | What::Stash => {}
         }
         if !matches!(
             self.what,

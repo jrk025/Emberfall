@@ -154,7 +154,7 @@ fn search(terrain: &impl Terrain, start: GridPos, goal: GridPos, max_cost: u32) 
 mod tests {
     use super::*;
 
-    /// A test map: '#' wall, 'o' blocked but not a wall (e.g. a person).
+    /// A test map: '#' wall, 'o' blocked but not a wall (for example a person).
     struct Map(Vec<&'static str>);
 
     impl Map {

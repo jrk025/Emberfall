@@ -173,6 +173,52 @@ fn read<T: DeserializeOwned>(text: &str) -> Result<T, String> {
     ron::from_str(text).map_err(|e| format!("the saved game is damaged: {e}"))
 }
 
+/// Returns true if the save `text` holds a hardcore hero. Reads only that
+/// flag (the hero list uses it).
+pub fn is_hardcore(text: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Hero {
+        #[serde(default)]
+        hardcore: bool,
+    }
+    #[derive(Deserialize)]
+    struct Mark {
+        hero: Hero,
+    }
+    ron::from_str::<Mark>(text).is_ok_and(|mark| mark.hero.hardcore)
+}
+
+/// The hardest difficulty the hero saved in `text` has beaten Diablo on,
+/// read without the rest of the save.
+pub fn hardest_beaten(text: &str) -> Option<crate::difficulty::Difficulty> {
+    #[derive(Deserialize)]
+    struct Hero {
+        #[serde(default)]
+        beaten: Option<crate::difficulty::Difficulty>,
+    }
+    #[derive(Deserialize)]
+    struct Mark {
+        hero: Hero,
+    }
+    ron::from_str::<Mark>(text)
+        .ok()
+        .and_then(|mark| mark.hero.beaten)
+}
+
+/// The difficulty of the game saved in `text` (Normal if it can't be read).
+pub fn saved_difficulty(text: &str) -> crate::difficulty::Difficulty {
+    #[derive(Deserialize)]
+    struct Quests {
+        #[serde(default)]
+        difficulty: crate::difficulty::Difficulty,
+    }
+    #[derive(Deserialize)]
+    struct Mark {
+        quests: Quests,
+    }
+    ron::from_str::<Mark>(text).map_or_else(|_| Default::default(), |mark| mark.quests.difficulty)
+}
+
 /// For leaving out what has its usual value.
 pub(crate) fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()

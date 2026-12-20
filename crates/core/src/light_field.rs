@@ -47,7 +47,7 @@ pub enum Glow {
     Pale,
     /// Blood stars and Lazarus's portal.
     Red,
-    /// The glowing ground of the Nest and the Crypt.
+    /// Glowing ground: the lava of the Caves, the Nest and the Crypt.
     Ground,
 }
 
@@ -77,16 +77,53 @@ pub struct Light {
 }
 
 impl Light {
-    /// Its radius `time` ticks into the game: fire flickers a little, each
-    /// one in its own time.
+    /// Its radius `time` ticks into the game: fire flickers a little and
+    /// glowing ground breathes slowly, each one in its own time.
     fn flickering(&self, time: f64) -> f32 {
         let radius = f32::from(self.radius);
-        if self.glow != Glow::Fire {
-            return radius;
-        }
         let own = f64::from(self.at.x.round() * 7.3 + self.at.y.round() * 12.7);
         let wave = |speed: f64| (time * speed + own * speed * 9.0).sin() as f32;
-        radius * (1.0 + 0.035 * wave(0.31) + 0.03 * wave(0.83) + 0.02 * wave(1.9))
+        match self.glow {
+            Glow::Fire => {
+                radius * (1.0 + 0.035 * wave(0.31) + 0.03 * wave(0.83) + 0.02 * wave(1.9))
+            }
+            Glow::Ground => radius * (1.0 + 0.04 * wave(0.07) + 0.015 * wave(0.19)),
+            _ => radius,
+        }
+    }
+
+    /// Its color while its radius is `radius`: a flame that sinks turns
+    /// deeper orange, and whiter as it flares up.
+    fn color(&self, radius: f32) -> [f32; 3] {
+        let [r, g, b] = self.glow.color();
+        if self.glow != Glow::Fire {
+            return [r, g, b];
+        }
+        // From about -0.085 (flaring) to 0.085 (sinking).
+        let sink = 1.0 - radius / f32::from(self.radius.max(1));
+        [r, g * (1.0 - 1.6 * sink), b * (1.0 - 2.8 * sink)].map(|c| c.clamp(0.0, 1.0))
+    }
+}
+
+/// How the player wants the light to look (the settings' GRAPHICS tab).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LightLook {
+    /// How bright lit places are: 1 as made, more is brighter, less darker.
+    /// Darkness stays dark.
+    pub strength: f32,
+    /// How deep the colors are: 0 is white light, 1 as made, 2 twice as deep.
+    pub colors: f32,
+    /// Fires and lava flicker.
+    pub flicker: bool,
+}
+
+impl Default for LightLook {
+    fn default() -> Self {
+        LightLook {
+            strength: 1.0,
+            colors: 1.0,
+            flicker: true,
+        }
     }
 }
 
@@ -118,6 +155,8 @@ pub struct LightField {
     /// Where each light reaches, by its place and radius: kept as long as the
     /// light and the walls stay as they are, for that is most of the work.
     reaches: HashMap<(u32, u32, u8), Reach>,
+    /// How the light looks; set it before [`LightField::light_up`].
+    pub look: LightLook,
 }
 
 impl Default for LightField {
@@ -134,6 +173,7 @@ impl LightField {
             points: vec![[0, 255, 255, 255]; SIZE * SIZE],
             walls: Walls::default(),
             reaches: HashMap::new(),
+            look: LightLook::default(),
         }
     }
 
@@ -155,7 +195,11 @@ impl LightField {
             self.walls = walls;
         }
         for light in lights {
-            let radius = light.flickering(time);
+            let radius = if self.look.flicker {
+                light.flickering(time)
+            } else {
+                f32::from(light.radius)
+            };
             let far = (light.at.x - center.x)
                 .abs()
                 .max((light.at.y - center.y).abs());
@@ -166,14 +210,21 @@ impl LightField {
         // What wasn't needed now belongs to something that moved on.
         self.reaches
             .retain(|_, reach| std::mem::take(&mut reach.used));
+        let strength = self.look.strength.max(0.01);
         for (point, g) in self.points.iter_mut().zip(&self.gathered) {
             let byte = |part: f32| (part * 255.0).round() as u8;
+            // A power keeps the dark at 0 and full light at 1.
+            let bright = if strength == 1.0 {
+                1.0 - g.dark
+            } else {
+                (1.0 - g.dark).powf(1.0 / strength)
+            };
             let [r, g_, b] = if g.weight > 0.0 {
                 g.color.map(|c| byte(c / g.weight))
             } else {
                 [255; 3]
             };
-            *point = [byte(1.0 - g.dark), r, g_, b];
+            *point = [byte(bright), r, g_, b];
         }
     }
 
@@ -223,7 +274,10 @@ impl LightField {
             .or_insert_with(|| Reach::new(&self.walls, light));
         reach.used = true;
         let range = radius + 1.0;
-        let color = light.glow.color();
+        let deep = self.look.colors;
+        let color = light
+            .color(radius)
+            .map(|c| (1.0 - (1.0 - c) * deep).clamp(0.0, 1.0));
         for (i, &arrives) in reach.arrives.iter().enumerate() {
             let i = i as i32;
             let (x, y) = (reach.left + i % reach.side, reach.top + i / reach.side);
@@ -536,6 +590,42 @@ mod tests {
     }
 
     #[test]
+    fn the_look_changes_the_light_but_not_the_darkness() {
+        let level = walled();
+        let light = Light {
+            at: Vec2::new(40.0, 40.0),
+            radius: 10,
+            glow: Glow::Fire,
+        };
+        let shine = |look: LightLook, time: f64| {
+            let mut field = LightField::new();
+            field.look = look;
+            field.light_up(&level, &[light], time, light.at, 20.0);
+            (field.at(Vec2::new(44.0, 40.0)), field.is_dark((53, 40)))
+        };
+        let made = LightLook::default();
+        let strong = |strength| LightLook { strength, ..made };
+        let deep = |colors| LightLook { colors, ..made };
+        let ((normal, colors), _) = shine(made, 0.0);
+        let ((bright, _), dark) = shine(strong(2.0), 0.0);
+        let ((dim, _), _) = shine(strong(0.5), 0.0);
+        assert!(dim < normal && normal < bright, "{dim} {normal} {bright}");
+        assert!(dark, "darkness stays dark");
+        assert_eq!(shine(deep(0.0), 0.0).0.1, [255; 3], "white light");
+        assert!(
+            shine(deep(2.0), 0.0).0.1[2] < colors[2],
+            "less blue in fire"
+        );
+        // Without flickering the light stays the same.
+        let still = LightLook {
+            flicker: false,
+            ..made
+        };
+        assert_ne!(shine(made, 0.0), shine(made, 5.0));
+        assert_eq!(shine(still, 0.0), shine(still, 5.0));
+    }
+
+    #[test]
     fn light_fades_into_thick_rock() {
         let mut level = walled();
         for x in 20..30 {
@@ -572,7 +662,7 @@ mod tests {
     }
 
     #[test]
-    fn only_fire_flickers_and_only_a_little() {
+    fn only_fire_and_glowing_ground_flicker_and_only_a_little() {
         let light = |glow| Light {
             at: Vec2::new(5.0, 9.0),
             radius: 8,
@@ -585,7 +675,33 @@ mod tests {
             })
         };
         assert_eq!(range(Glow::White), (8.0, 8.0));
+        assert_eq!(range(Glow::Blue), (8.0, 8.0));
         let (low, high) = range(Glow::Fire);
         assert!(low > 7.2 && low < 7.8 && high < 8.0 * MOST_FLICKER && high > 8.2);
+        let (low, high) = range(Glow::Ground);
+        assert!(low > 7.5 && high < 8.0 * MOST_FLICKER && high - low > 0.3);
+    }
+
+    #[test]
+    fn sinking_fire_turns_deeper_orange() {
+        let fire = Light {
+            at: Vec2::new(5.0, 9.0),
+            radius: 8,
+            glow: Glow::Fire,
+        };
+        let [_, low_g, low_b] = fire.color(7.4);
+        let [_, mid_g, mid_b] = fire.color(8.0);
+        let [_, high_g, high_b] = fire.color(8.6);
+        assert!(low_g < mid_g && mid_g < high_g && low_b < mid_b && mid_b < high_b);
+        assert_eq!([1.0, mid_g, mid_b], Glow::Fire.color());
+        let blue = Light {
+            glow: Glow::Blue,
+            ..fire
+        };
+        assert_eq!(
+            blue.color(7.0),
+            Glow::Blue.color(),
+            "only fire changes color"
+        );
     }
 }

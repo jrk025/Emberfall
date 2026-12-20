@@ -1,5 +1,5 @@
 //! Golden test: build the real town from `DIABDAT.MPQ` and check facts known
-//! from the original game. Skipped when the archive is missing (e.g. on CI).
+//! from the original game. Skipped when the archive is missing (for example on CI).
 
 use std::path::Path;
 

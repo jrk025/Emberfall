@@ -30,7 +30,7 @@ impl SpriteKind {
 /// Size of the optional frame header in bytes.
 const FRAME_HEADER_SIZE: u16 = 10;
 
-/// A sprite file split into groups (e.g. 8 directions) of frames.
+/// A sprite file split into groups (for example 8 directions) of frames.
 #[derive(Debug, Clone)]
 pub struct SpriteSheet {
     kind: SpriteKind,

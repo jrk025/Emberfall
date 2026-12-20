@@ -280,6 +280,9 @@ pub struct Quests {
     /// It is a game of Hellfire.
     #[serde(default, skip_serializing_if = "is_default")]
     pub hellfire: bool,
+    /// The twists picked when the game began (our own).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub rules: crate::rules::Rules,
 }
 
 fn none_of_hellfire() -> [QuestState; OF_HELLFIRE] {
@@ -322,6 +325,7 @@ impl Quests {
             visited: 0,
             difficulty: Difficulty::Normal,
             hellfire: false,
+            rules: crate::rules::Rules::default(),
         }
     }
 

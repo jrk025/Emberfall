@@ -41,7 +41,7 @@ impl World {
             self.cow_line = 0;
         }
         let event = match who {
-            Townsperson::Ogden => self.ogden_talks(at),
+            Townsperson::Ogden => self.ogden_talks(index, at),
             Townsperson::Griswold => self.griswold_talks(at),
             Townsperson::Adria => self.adria_talks(),
             Townsperson::Pepin => self.pepin_talks(at),
@@ -51,6 +51,8 @@ impl World {
             Townsperson::Lester => return self.farmer_talks(at),
             Townsperson::Gillian => self.gillian_talks(),
             Townsperson::Farnham | Townsperson::Wirt => None,
+            // The game opens his menu itself.
+            Townsperson::GraveKeeper => return Talk::Nothing,
         };
         match event {
             Some(line) => Talk::Says(line),
@@ -58,12 +60,13 @@ impl World {
         }
     }
 
-    /// Ogden: the hero's welcome home, then King Leoric and his sign.
-    fn ogden_talks(&mut self, at: GridPos) -> Option<&'static str> {
-        let quests = &mut self.quests;
-        if !quests.visited(0) {
-            return Some("intro");
+    /// Ogden (townsperson `index`): the hero's welcome home (once, as in the
+    /// original; then his menu), then King Leoric and his sign.
+    fn ogden_talks(&mut self, index: usize, at: GridPos) -> Option<&'static str> {
+        if !self.quests.visited(0) {
+            return self.towners[index].welcome().then_some("intro");
         }
+        let quests = &mut self.quests;
         if quests.in_game(QuestId::KingLeoric) && (quests.visited(2) || quests.visited(4)) {
             let king = quests.get_mut(QuestId::KingLeoric);
             if king.told == 0 {
@@ -634,6 +637,7 @@ mod tests {
         let mut world = town();
         let ogden = person(&world, "Ogden");
         assert_eq!(world.talk_with(ogden), Talk::Says("intro"));
+        assert_eq!(world.talk_with(ogden), Talk::Menu("ogden1"), "said once");
         world.quests.leave(0);
         assert_eq!(world.talk_with(ogden), Talk::Menu("ogden1"));
         // Back from level 2: the king's story; level 3: the sign.

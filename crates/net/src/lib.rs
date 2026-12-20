@@ -6,12 +6,14 @@
 //! says happened. No window or sound code lives here.
 
 mod belongings;
+mod find;
 mod guest;
 mod host;
 mod link;
 mod messages;
 
 pub use belongings::Belongings;
+pub use find::{Beacon, Finder, FoundGame, GameInfo};
 pub use guest::{Guest, Happening, Joining, Start};
 pub use host::{Host, Ticked};
 pub use messages::{LONGEST_SAYING, News, Place};

@@ -67,7 +67,10 @@ Until 2026-12-14 heroes were in text files, `hero-<name>.ron` and
 are kept in the folder `old-emberfall-saves`.
 
 A new hero is saved as soon as they are made, then by "save game" and
-whenever the player leaves the game while they are alive. A game started
+whenever the player leaves the game while they are alive. A hardcore hero
+(`hardcore: true` in `hero`) is saved only in town: "save game" is off in
+the dungeon, and leaving from there keeps the last save in town. When they
+die, their file is deleted. They don't play with others. A game started
 with options on the command line (`--level` and so on) is for trying things
 out: it is saved only after "save game" was used in it. A new
 game with a saved hero keeps the hero, their things and spells; dungeon,
@@ -83,7 +86,7 @@ It is RON, the notation of our data files.
 |-------|------------|
 | `version` | The format's version, now 1. |
 | `seed` | The game's seed. It decides every level's layout, so the same levels can be made again. |
-| `hero` | Name, class, level, stats, life and mana (in 64ths of a point), everything worn and carried, learned spells, unique items found, and `kills`: how many monsters of each type have died (missing in older saves: none yet). |
+| `hero` | Name, class, level, stats, life and mana (in 64ths of a point), everything worn and carried, learned spells, unique items found, and `kills`: how many monsters of each type have died (missing in older saves: none yet). `hardcore: true` for a hardcore hero (missing: not one). |
 | `held` | The item in the hand, if any. |
 | `area`, `square`, `facing` | Where the hero stands. |
 | `spell`, `hotkeys` | What a right click casts, and F1 to F8. (Old saves have only four keys: F5 to F8.) |

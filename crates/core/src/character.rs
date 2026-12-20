@@ -555,6 +555,35 @@ impl Gear {
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Kills(std::collections::BTreeMap<String, u32>);
 
+/// What a hero has done in all their games (our own; the stats page).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Record {
+    /// Time played, in ticks.
+    #[serde(default)]
+    pub played_ticks: u64,
+    /// Monsters slain.
+    #[serde(default)]
+    pub slain: u32,
+    /// Unique monsters slain.
+    #[serde(default)]
+    pub bosses_slain: u32,
+    /// Deaths.
+    #[serde(default)]
+    pub deaths: u32,
+    /// Gold picked up.
+    #[serde(default)]
+    pub gold_found: u64,
+    /// The deepest dungeon level reached in any game.
+    #[serde(default)]
+    pub deepest: u8,
+    /// Wirt's lucky boxes opened.
+    #[serde(default)]
+    pub boxes_opened: u32,
+    /// Nights rested at Ogden's.
+    #[serde(default)]
+    pub rests: u32,
+}
+
 impl Kills {
     /// One more of the monster type with id `kind` is dead.
     pub fn add(&mut self, kind: &str) {
@@ -576,6 +605,11 @@ impl Kills {
     /// How many of the monster type with id `kind` are dead.
     pub fn of(&self, kind: &str) -> u32 {
         self.0.get(kind).copied().unwrap_or(0)
+    }
+
+    /// All kills together.
+    pub fn total(&self) -> u32 {
+        self.0.values().sum()
     }
 }
 
@@ -625,9 +659,34 @@ pub struct Character {
     /// The monsters killed in this game, by type.
     #[serde(default)]
     pub kills: Kills,
+    /// The bounty from Cain they are on, if any.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub bounty: Option<crate::bounty::Bounty>,
+    /// How many of Cain's bounties they have done.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub bounties_done: u32,
+    /// What they have done in all their games, for the stats page (our own).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub record: Record,
+    /// Ticks of fighting in the dungeon left with Ogden's rest boost.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub rested_ticks: u32,
+    /// When (in `record.played_ticks`) they may rest at Ogden's again.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub rest_again_at: u64,
+    /// Wirt's lucky boxes bought since they last came up to town.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub boxes_this_visit: u8,
+    /// The hardest difficulty they have beaten Diablo on (our own): the next
+    /// one is open to them.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub beaten: Option<crate::difficulty::Difficulty>,
     /// They are a hero of Hellfire, where some rules are others.
     #[serde(default, skip_serializing_if = "is_default")]
     pub hellfire: bool,
+    /// A hardcore hero: saved only in town, and gone for good when they die.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub hardcore: bool,
     /// Nothing takes life from the hero (for trying things out; never
     /// saved).
     #[serde(skip)]
@@ -660,7 +719,15 @@ impl Character {
             mana_shield: false,
             reflections: 0,
             kills: Kills::default(),
+            bounty: None,
+            bounties_done: 0,
+            record: Record::default(),
+            rested_ticks: 0,
+            rest_again_at: 0,
+            boxes_this_visit: 0,
+            beaten: None,
             hellfire: false,
+            hardcore: false,
             immortal: false,
         };
         hero.update_gear();
@@ -757,6 +824,8 @@ impl Character {
         self.mana_shield = false;
         self.reflections = 0;
         self.kills = Kills::default();
+        // Its kills were counted in the old game.
+        self.bounty = None;
     }
 
     /// Recomputes what isn't saved, for a hero loaded from a file or
@@ -1067,11 +1136,27 @@ impl Character {
     /// Adds experience for a kill and goes up as many levels as it reaches.
     /// Returns the number of new levels.
     pub fn gain_exp(&mut self, monster_level: i32, monster_exp: i32) -> i32 {
-        if self.level >= MAX_LEVEL || self.is_dead() {
+        if self.is_dead() {
+            return 0;
+        }
+        let exp = self.exp_for_kill(monster_level, monster_exp);
+        // Rested at Ogden's: a tenth more.
+        let exp = if self.rested_ticks > 0 {
+            exp + exp / 10
+        } else {
+            exp
+        };
+        self.add_exp(exp)
+    }
+
+    /// Adds `amount` experience, levelling up as far as it reaches (never
+    /// past the last level). Returns the levels gained.
+    pub fn add_exp(&mut self, amount: u32) -> i32 {
+        if self.level >= MAX_LEVEL {
             return 0;
         }
         let top = EXP_TABLE[MAX_LEVEL as usize - 1];
-        self.exp = (self.exp + self.exp_for_kill(monster_level, monster_exp)).min(top);
+        self.exp = (self.exp + amount).min(top);
         let mut gained = 0;
         while let Some(next) = self.next_level_exp() {
             if self.exp < next {

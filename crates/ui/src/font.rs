@@ -409,6 +409,15 @@ impl Fonts {
             big: load(FontSize::Big)?,
         })
     }
+
+    /// The font of `size`.
+    pub fn of(&self, size: FontSize) -> &Font {
+        match size {
+            FontSize::Small => &self.small,
+            FontSize::Medium => &self.medium,
+            FontSize::Big => &self.big,
+        }
+    }
 }
 
 #[cfg(test)]

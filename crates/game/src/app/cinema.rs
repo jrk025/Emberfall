@@ -194,7 +194,13 @@ impl App {
                 self.start_music();
                 self.show_speech(line);
             }
-            Then::MainMenu => self.leave_game(self.menus(Menu::new)),
+            Then::MainMenu => {
+                let mut menu = self.menus(Menu::new);
+                if let Some((file, next)) = self.go_on.take() {
+                    menu.offer_next(file, next);
+                }
+                self.leave_game(menu);
+            }
         }
     }
 

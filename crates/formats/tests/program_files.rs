@@ -1,6 +1,6 @@
 //! Reads the texts out of the owner's `Diablo.exe` and `diabloui.dll`.
 //!
-//! Skipped when they aren't in `assets`, e.g. on CI. The texts must not be
+//! Skipped when they aren't in `assets`, for example on CI. The texts must not be
 //! in this repository, so only their count and size are checked.
 
 use std::path::Path;

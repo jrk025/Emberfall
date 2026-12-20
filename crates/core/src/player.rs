@@ -133,7 +133,7 @@ pub enum PlayerEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Destination {
     square: GridPos,
-    /// Stop on any square next to `square` (e.g. to talk to someone).
+    /// Stop on any square next to `square` (for example to talk to someone).
     next_to: bool,
 }
 
@@ -345,6 +345,7 @@ impl Player {
         if self.is_down() {
             return;
         }
+        self.stats.record.deaths += 1;
         self.settle();
         self.finish();
         self.strike = None;

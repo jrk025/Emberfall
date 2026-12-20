@@ -76,6 +76,8 @@ pub struct Towner {
     /// Doesn't move at all (the wounded townsman while his last words are
     /// heard, and ever after).
     still: bool,
+    /// Has said their welcome (Ogden's, once).
+    welcomed: bool,
 }
 
 impl Towner {
@@ -91,7 +93,13 @@ impl Towner {
             step,
             ticks: 0,
             still: false,
+            welcomed: false,
         }
+    }
+
+    /// True the first time it is asked: the welcome is said only once.
+    pub fn welcome(&mut self) -> bool {
+        !std::mem::replace(&mut self.welcomed, true)
     }
 
     /// Stops moving, as they are now.
@@ -146,12 +154,14 @@ mod tests {
     #[test]
     fn data_file_is_complete_and_consistent() {
         let people = town_people(false);
-        assert_eq!(people.len(), 12, "9 people and 3 cows");
+        assert_eq!(people.len(), 13, "9 people, 3 cows and the grave keeper");
         let mut squares = Vec::new();
         for p in &people {
             assert!(!p.name.is_empty());
             assert!(p.frames > 0 && p.ticks_per_frame > 0, "{}", p.name);
-            assert!(p.sprite.starts_with("towners\\"), "{}", p.name);
+            // (The grave keeper is a zombie.)
+            let folder = p.sprite.starts_with("towners\\") || p.sprite.starts_with("monsters\\");
+            assert!(folder, "{}", p.name);
             assert!(p.sequence.iter().all(|&f| f < p.frames), "{}", p.name);
             assert!((0..96).contains(&p.square.0) && (0..96).contains(&p.square.1));
             squares.extend(p.blocked_squares());

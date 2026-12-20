@@ -202,7 +202,10 @@ their key.
 last), one name per line, centered at x 160.5 inside 32,26 (280×300). The
 lines are 12 high and spread out evenly, at most 24 apart, around the
 middle. Quests under way come first in white, done ones after a small gap
-in gold. One under way is marked by two small spinning pentagrams (20 left
+in gold. While Cain's bounty is under way, the quests leave the bottom
+three lines free: "CAIN'S BOUNTY" in gold, then the monster and how many
+are slain ("FALLEN ONE: 4 OF 13", or "DONE, SEE CAIN") in white, both
+centered. One under way is marked by two small spinning pentagrams (20 left
 and 7 right of the name); the arrow keys move the mark, and Enter or a
 click closes the log and scrolls a text about that quest.
 
@@ -362,7 +365,7 @@ In the menus the title music plays, with the menu sounds for moving
   with each of the two worn; a two-handed weapon with what is in both hands
   together. Where a place is still free there is nothing to compare. Damage is compared by its middle. In shops the
   changes stand in the info box. Items that aren't identified tell nothing of
-  their magic. Turned off under GAME, MORE, COMPARE ITEMS.
+  their magic. Turned off under GAME, COMPARE ITEMS.
 - F1 to F8 are for spells (the original has F5 to F8). The key is given the
   spell under the mouse in the spell list, in the spell book (icon or text) or
   on the control panel; the same key again clears it. With no spell under the
@@ -396,18 +399,39 @@ In the menus the title music plays, with the menu sounds for moving
 - A hero needs a name of at least one letter.
 - Menu and panel text the original keeps inside `Diablo.exe` (button
   names, store lines, menu lines) is written in our own words.
-- **Settings** look like the original's options, with the big gold letters,
-  sliders and pentagrams, but have more pages: game (speed from 20 to 50 steps
-  a second, monster life, animations; then XP text, comparing items,
-  loading screens, frames per second),
-  sound (music,
-  effects, voices; then footsteps and echo), display (light with sparks and
-  smoke and blood, gamma, window or fullscreen,
-  widescreen or 4:3; then VSync, frame limit, the size of the panels, zoom) and
-  controls (a list of the keys). Left and right go through the possibilities of
-  a setting, Enter or a click takes the next one. The main menu opens the same
-  pages. All of it is kept in the settings file. What lies behind the menu is
-  a little darker.
+- The **menu over the game** (Esc) looks like the original's, with the big
+  gold letters and pentagrams. What lies behind it, and behind the settings,
+  is a little darker.
+- The **settings** are our own: the wide see-through box of the stores, so the
+  game shows through, with five tabs at the top. GAME: speed (20 to 50 steps
+  a second), monster life, XP text, comparing items, animations, moving the
+  windows, loading screens. DISPLAY: window or fullscreen, widescreen or 4:3, zoom,
+  panel size, gamma, VSync, frame limit, frames per second. GRAPHICS: light
+  (new or original), light strength, glow, colors, flicker, dark corners (these
+  five only with the new light; see `lighting.md`), sparks and smoke, blood.
+  SOUND: music, effects, voices (slim sliders),
+  footsteps, echo. KEYS: a list of the keys. Each setting has its name on the
+  left and its value or slider on the right; a short line under them says
+  what the marked one does. The tabs are marked first: left and right turn
+  the pages, down goes into the settings. On a setting, left and right go
+  through its possibilities, Enter or a click takes the next one. Changing
+  tabs only fades the settings; the box stays. The main menu opens the same
+  box, over black. All of it is kept in the settings file.
+- What slides (the panels at the sides) moves by whole pixels of where the
+  UI is drawn. Every sprite snaps to a pixel on its own, so at a panel size
+  like 1.5 a move of whole UI units made the parts shake against each other.
+- **Moving the windows** (our own, off by default; GAME, MOVE WINDOWS). The
+  character panel, quest log, inventory and spell book start a little in
+  from their edge, each with a slim handle above it that shows its name.
+  Dragging the handle moves the window; it stays on the screen and above
+  the control panel, and its place is kept in the settings. A window that
+  can be moved doesn't slide in from its side: it rises 16 units into place
+  and fades in. There is no room for it in the 4:3 view, where the windows
+  stay where they were. The windows' own code still works in their original
+  places: a point is moved back by the window's offset before they see it.
+- Tried and taken out again at the owner's wish: an intro in which the
+  control panel rose into place when a game started, and a modern HUD (a
+  slim bar of the original panel's pieces).
 - The frames per second are a small number in the top right corner, brought up
   to date twice a second.
 - When the hero dies the in-game menu opens by itself with "load game"
@@ -431,7 +455,7 @@ In the menus the title music plays, with the menu sounds for moving
   all, white for a moment and then gold. It is what the hero really got: their
   share with others, and nothing when the kill brought nothing. If the monster
   died out of sight it rises from the hero. Without animations it stands still.
-  Turned off under GAME, MORE, XP TEXT.
+  Turned off under GAME, XP TEXT.
 - The red view is worked out from the palette by brightness; the original
   has a table for it.
 - The orbs always show their numbers, like 90/90, with a black outline. Life

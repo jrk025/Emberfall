@@ -30,8 +30,10 @@ struct Globals {
     view_offset: vec2<f32>,  // world position shown at the target's top-left
     view_scale: f32,         // target pixels per world pixel
     recolor: u32,            // a recolor table for everything (0: none)
-    _pad1: vec2<f32>,
+    smoothed: u32,           // 1: smooth pictures
+    _pad1: f32,
     sky: vec4<f32>,          // the sky's light; w = 0: there is no sky
+    tall: vec4<f32>,         // pillars whose walls lamps light all the way up
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -50,6 +52,7 @@ struct Instance {
     @location(1) src: vec4<u32>,     // atlas x, y, width, height in texels
     @location(2) color: vec4<f32>,   // tint / solid color
     @location(3) params: vec2<u32>,  // mode and stain, shade (see Shade::packed in sprites.rs)
+    @location(4) flags: u32,         // bit 0: a piece of the level
 };
 
 struct VertexOut {
@@ -62,6 +65,7 @@ struct VertexOut {
     @location(4) @interpolate(flat) line: vec3<f32>,
     @location(5) world: vec2<f32>,                       // position in world pixels
     @location(6) @interpolate(flat) stain: u32,          // 0: none
+    @location(7) @interpolate(flat) flags: u32,
 };
 
 @vertex
@@ -95,6 +99,7 @@ fn vs_main(@builtin(vertex_index) vertex: u32, inst: Instance) -> VertexOut {
     out.color = inst.color;
     out.params = vec2<u32>(mode, inst.params.y);
     out.stain = inst.params.x >> 4u;
+    out.flags = inst.flags;
     out.line = vec3<f32>(0.0);
     out.world = inst.dest.xy + corner * inst.dest.zw;
     if mode == 3u {
@@ -236,10 +241,13 @@ fn glow(color: vec3<f32>) -> f32 {
 }
 
 // How much of a lamp's light gets up to this pixel, whose light is taken from
-// `place` on the ground: none to the roofs.
+// `place` on the ground: none to the roofs, but up the tall walls (the
+// Cathedral's), fading slowly.
 fn lamp_height(in: VertexOut, place: vec2<f32>) -> f32 {
     let above = (place.x + place.y) * 16.0 + 16.0 - in.world.y;
-    return 1.0 - smoothstep(16.0, 64.0, above);
+    let t = globals.tall;
+    let tall = all(place >= t.xy) && all(place <= t.zw) && t.z > 0.0;
+    return 1.0 - smoothstep(16.0, select(64.0, 360.0, tall), above);
 }
 
 // A gliding sprite: the mix of the texels that this pixel covers.
@@ -411,6 +419,25 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let max_texel = vec2<i32>(in.src.zw) - vec2<i32>(1, 1);
     let local = clamp(vec2<i32>(floor(in.local)), vec2<i32>(0, 0), max_texel);
     let texel = textureLoad(atlas, vec2<i32>(in.src.xy) + local, 0);
+    let smoothing = globals.smoothed == 1u && mode != 2u && in.stain == 0u;
+    var slope = Slope(local, 0.0);
+    if smoothing {
+        slope = slope_at(in, local);
+    }
+    if slope.share > 0.0 {
+        // On a smoothed step: a mix of this texel and its neighbor's.
+        let here = select(vec4<f32>(0.0), colored(in, local, texel.r), texel.g != 0u);
+        let other_texel = textureLoad(atlas, vec2<i32>(in.src.xy) + slope.other, 0);
+        let there = select(vec4<f32>(0.0), colored(in, slope.other, other_texel.r), other_texel.g != 0u);
+        // Where one is empty, the other's color goes to the edge.
+        let a = select(there.rgb, here.rgb, here.a > 0.0);
+        let b = select(here.rgb, there.rgb, there.a > 0.0);
+        let alpha = mix(here.a, there.a, slope.share);
+        if alpha <= 0.0 {
+            discard;
+        }
+        return vec4<f32>(mix(a, b, slope.share), alpha);
+    }
     if texel.g == 0u {
         discard; // transparent pixel
     }
@@ -420,10 +447,67 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if in.stain != 0u {
         return stain(in, local, texel.r);
     }
+    return colored(in, local, texel.r);
+}
+
+// Where a smoothed step cuts across a texel: the neighbor whose color this
+// pixel takes, and how much of it.
+struct Slope {
+    other: vec2<i32>,
+    share: f32,
+};
+
+// The texel at `at` of the sprite, its edge going on beyond it: palette
+// index, then 0 where it is empty.
+fn texel_at(in: VertexOut, at: vec2<i32>) -> vec2<u32> {
+    let inside = clamp(at, vec2<i32>(0), vec2<i32>(in.src.zw) - 1);
+    return textureLoad(atlas, vec2<i32>(in.src.xy) + inside, 0).rg;
+}
+
+// Two texels look the same: both empty, or the same color.
+fn same(a: vec2<u32>, b: vec2<u32>) -> bool {
+    return (a.y == 0u && b.y == 0u) || (a.y != 0u && b.y != 0u && a.x == b.x);
+}
+
+// Smooth pictures: where two neighbors of a texel's corner look the same and
+// unlike the texel, the step between them becomes a slope. The corner beyond
+// the line through the middles of its two edges takes their color (as in
+// Scale2x, but cut cleanly at any zoom). Its edge is soft, but sharp on the
+// level's pieces against what is empty, for they fit against each other.
+fn slope_at(in: VertexOut, local: vec2<i32>) -> Slope {
+    let away = in.local - vec2<f32>(local) - 0.5;
+    let s = vec2<i32>(select(-1, 1, away.x >= 0.0), select(-1, 1, away.y >= 0.0));
+    let here = texel_at(in, local);
+    let side = texel_at(in, local + vec2<i32>(s.x, 0));
+    let up = texel_at(in, local + vec2<i32>(0, s.y));
+    let no = Slope(local, 0.0);
+    if !same(side, up) || same(here, side) {
+        return no;
+    }
+    // Lines of one texel stay whole: the far sides must differ.
+    if same(side, texel_at(in, local - vec2<i32>(s.x, 0))) || same(up, texel_at(in, local - vec2<i32>(0, s.y))) {
+        return no;
+    }
+    let corner = abs(away.x) + abs(away.y);
+    var share: f32;
+    if (in.flags & 1u) == 1u && (here.y == 0u || side.y == 0u) {
+        share = select(0.0, 1.0, corner > 0.48);
+    } else {
+        // Half a screen pixel on both sides of the line.
+        let soft = 0.71 / max(globals.view_scale, 1.0);
+        share = smoothstep(0.5 - soft, 0.5 + soft, corner);
+    }
+    return Slope(local + vec2<i32>(s.x, 0), share);
+}
+
+// The color of texel `local` of the sprite, whose palette index is `index`,
+// with its light.
+fn colored(in: VertexOut, local: vec2<i32>, index: u32) -> vec4<f32> {
+    let mode = in.params.x;
     if mode >= 5u {
         let place = lit_place(in);
         var light = field_at(place);
-        let plain = shaded_at(texel.r, in.params.y, 0.0);
+        let plain = shaded_at(index, in.params.y, 0.0);
         let alpha = plain.a * in.color.a;
         let raised = facing(in, local, plain.rgb, toward_light(place));
         // Fire makes what is near it brighter than its picture; what burns
@@ -443,9 +527,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             return vec4<f32>(plain.rgb * light.gba * raised, alpha);
         }
         let dark = (1.0 - light.r) * f32(LIGHT_LEVELS - 1u);
-        let color = shaded_at(texel.r, in.params.y, dark).rgb * light.gba;
+        let color = shaded_at(index, in.params.y, dark).rgb * light.gba;
         let seen = smoothstep(0.1, 0.6, light.r);
         return vec4<f32>(color * raised * warm * (1.0 + 0.15 * burning * seen), alpha);
     }
-    return shaded(texel.r, in.params.y) * in.color;
+    return shaded(index, in.params.y) * in.color;
 }

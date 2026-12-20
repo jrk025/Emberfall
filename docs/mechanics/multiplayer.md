@@ -74,6 +74,12 @@ program shows). The port is 6113 (TCP); an address may name another one
 (`name:port`). Windows asks the host once whether the game may be reached
 from the network.
 
+"Join game" first lists the games found on the home network: the host's
+hero, and above the list what the marked game is like (level, class,
+difficulty, how many play; or "a game of Hellfire" for the other game). A
+second click joins. "Enter address" below the list is for games elsewhere
+(a VPN, the internet).
+
 It is a new world with new quests each time; the heroes bring what they have.
 
 A hero who plays with others is saved apart from the one who plays alone. The
@@ -121,6 +127,13 @@ waiting; the game only looks at what has come.
   after 20 seconds of silence the connection is over. Messages that aren't
   ours, or too long, end it too, and orders for places that don't exist are
   ignored.
+* Finding games at home (`find.rs`): while "join game" is open, the player
+  asks once a second, with a UDP broadcast to port 6113 (and to this
+  computer), who hosts. A host listens there (UDP) and answers each such
+  question with its port for guests and what its game is like, so nothing is
+  sent while nobody looks. A game that hasn't answered for 4 seconds leaves
+  the list. Only the main network's broadcast address is asked: in a VPN the
+  address is typed.
 
 ### What is sent
 

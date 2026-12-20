@@ -125,8 +125,27 @@ mod tests {
             "the view rests on Diablo"
         );
         assert_eq!(world.ending.unwrap().diablo, (40, 30));
+        // Diablo falls again and again through the whole ending.
+        let fall = world.monsters.get(id).expect("still there");
+        assert_eq!(fall.mode, Mode::Dying);
         // Only Diablo gave experience.
         assert!(world.player.stats.exp > exp);
+    }
+
+    #[test]
+    fn only_bosses_keeps_diablo() {
+        let level = Level::filled(16, vec![PillarFlags(0); 600]);
+        let mut world = World::town(level, Vec::new(), (60, 60), 3);
+        let kind = |id: &str| kind_index(id).unwrap();
+        let diablo = world.add(Monster::spawn(
+            kind(crate::monster::DIABLO),
+            (40, 30),
+            &mut Rng::new(1),
+        ));
+        let advocate = world.add(Monster::spawn(kind("advocate"), (30, 40), &mut Rng::new(2)));
+        world.keep_only_bosses();
+        assert!(world.monsters.get(diablo).is_some(), "Diablo stays");
+        assert!(world.monsters.get(advocate).is_none(), "the others go");
     }
 
     #[test]

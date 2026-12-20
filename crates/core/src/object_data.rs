@@ -114,7 +114,11 @@ mod tests {
     #[test]
     fn the_table_reads_and_ids_are_unique() {
         let tables = object_tables();
-        assert_eq!(tables.objects.len(), 100, "90 of Diablo, 10 of Hellfire");
+        assert_eq!(
+            tables.objects.len(),
+            101,
+            "90 of Diablo, 10 of Hellfire, our stash"
+        );
         let mut ids: Vec<&str> = tables.objects.iter().map(|o| o.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();

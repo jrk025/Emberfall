@@ -2,7 +2,7 @@
 //! missiles every tick, and their hits on monsters and on the hero. The
 //! rules are described in `docs/mechanics/spells.md`.
 
-use super::{HeroId, World, WorldEvent};
+use super::{Area, HeroId, World, WorldEvent};
 use crate::character::{Class, POINT};
 use crate::combat;
 use crate::direction::Direction;
@@ -70,6 +70,10 @@ impl World {
         }
         let in_town = self.depth() == 0;
         self.player.stats.can_cast(spell, source, in_town)?;
+        // The pit has no way out but its own.
+        if spell == Spell::TownPortal && self.area == Area::Pit {
+            return Err(CastError::NotInTown);
+        }
         if spell.for_friends() && self.friend_for(spell, target).is_none() {
             return Err(CastError::NoFriend);
         }
@@ -426,6 +430,7 @@ impl World {
                 self.operate(index);
                 self.disarming = true;
             }
+            Spell::TownPortal if self.area == Area::Pit => return (false, None),
             Spell::TownPortal => {
                 let Some(spot) = self.nearest(target, 5, |w, p| {
                     w.map.walkable(p)

@@ -69,5 +69,5 @@ get longer.
 - A stain belongs to what its pillar looked like: if a door opens or a wall
   falls, its stains are gone.
 - A level keeps at most 8000 stains (well over 100 kills); then the oldest go.
-- Turned off under DISPLAY, LIGHT, BLOOD. Turned on again, the bodies have dry
+- Turned off under GRAPHICS, BLOOD. Turned on again, the bodies have dry
   blood.

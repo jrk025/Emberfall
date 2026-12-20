@@ -760,5 +760,14 @@
         (name: "Demon Plate Armor", base: "fullplate", level: 25, value: 80000, hellfire: true, powers: [(SetArmor, 80, 80), (ArmorVsDemons, 0, 0), (Graphic, 225, 0)]),
         (name: "Acolyte's Amulet", base: "amulet", level: 10, value: 10000, hellfire: true, powers: [(ManaToLife, 50, 50), (Graphic, 183, 0)]),
         (name: "Gladiator's Ring", base: "ring", level: 10, value: 10000, hellfire: true, powers: [(LifeToMana, 40, 40), (Graphic, 186, 0)]),
+        // Our own (Emberfall), not in the original: they drop only on Torment and Inferno.
+        (name: "Emberheart", base: "ring", level: 30, value: 150000, ember: true, powers: [(AllAttributes, 10, 10), (Life, 40, 40), (AllResists, 20, 20)]),
+        (name: "Ashen Crown", base: "helm", level: 30, value: 160000, ember: true, powers: [(Magic, 25, 25), (Mana, 60, 60), (SpellLevels, 1, 1), (LightRadius, 2, 2)]),
+        (name: "Vigil of Tristram", base: "fullplate", level: 30, value: 220000, ember: true, powers: [(ArmorPercent, 150, 150), (Life, 60, 60), (AllResists, 30, 30), (Indestructible, 0, 0)]),
+        (name: "Gravewarden's Blade", base: "greatswr", level: 30, value: 240000, ember: true, powers: [(ToHit, 40, 40), (DamagePercent, 250, 250), (Strength, 20, 20), (Life, 40, 40)]),
+        (name: "Hearthfire Bow", base: "longbow", level: 30, value: 200000, ember: true, powers: [(ToHit, 40, 40), (DamagePercent, 200, 200), (Dexterity, 25, 25), (FireResist, 40, 40)]),
+        (name: "Staff of the Last Light", base: "warstaff", level: 30, value: 210000, ember: true, powers: [(SpellLevels, 2, 2), (Magic, 30, 30), (Mana, 80, 80), (LightRadius, 3, 3)]),
+        (name: "Cinderguard", base: "buckler", level: 30, value: 170000, ember: true, powers: [(ArmorPercent, 200, 200), (FireResist, 60, 60), (Vitality, 15, 15), (Indestructible, 0, 0)]),
+        (name: "Soulstone Shard", base: "amulet", level: 30, value: 250000, ember: true, powers: [(AllAttributes, 15, 15), (Life, 50, 50), (Mana, 50, 50), (MagicResist, 40, 40)]),
     ],
 )

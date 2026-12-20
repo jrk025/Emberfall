@@ -117,6 +117,8 @@
     (id: "sign_chest", file: "chest3", width: 96, name: "Large Chest", frame: 1, solid: true, missiles_pass: true, select: 1),
     (id: "bookshelf_right", file: "bcase", width: 96, frame: 2, solid: true),
     (id: "book_of_vileness", file: "book2", width: 96, name: "Book of Vileness", frame: 4, solid: true, missiles_pass: true, select: 3),
+    // Our own: the stash in town, shared by all heroes (a plain chest's picture).
+    (id: "stash", file: "chest2", width: 96, name: "Stash", frame: 1, solid: true, missiles_pass: true, select: 1),
   ],
   // DUN files' object numbers, the object each one places, and whether
   // it comes with a trap.

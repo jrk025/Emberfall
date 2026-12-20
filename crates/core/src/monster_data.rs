@@ -165,7 +165,7 @@ pub enum Availability {
 /// One monster type.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct MonsterKind {
-    /// Our key for the type (names repeat, e.g. two kinds of "Skeleton").
+    /// Our key for the type (names repeat, for example two kinds of "Skeleton").
     pub id: String,
     /// The name the player sees.
     pub name: String,

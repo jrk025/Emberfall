@@ -14,6 +14,7 @@ pub mod hell;
 mod hell_data;
 mod nest;
 mod nest_data;
+pub mod pit;
 
 use d1_formats::{Dun, MegaTiles, PillarFlags};
 
@@ -583,11 +584,11 @@ pub struct QuestPieces {
     pub set_piece: Option<SetPiece>,
     /// Stamped over the set piece once the level is done, with the floor
     /// for its empty spots (0: none): the closed starting look, when the
-    /// piece the level was built from is the opened one (e.g. the Chamber
+    /// piece the level was built from is the opened one (for example the Chamber
     /// of Bone's sealed entrance).
     pub start_overlay: Option<(SetPiece, u8)>,
     /// Stamped over the set piece in the level's "changed" tiles: its look
-    /// after the quest event, when that differs from the piece itself (e.g.
+    /// after the quest event, when that differs from the piece itself (for example
     /// Ogden's sign: the opened gate).
     pub changed_overlay: Option<SetPiece>,
     /// The Poisoned Water Supply's entrance (Cathedral level 2).

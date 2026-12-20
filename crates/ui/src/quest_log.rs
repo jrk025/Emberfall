@@ -18,29 +18,37 @@ const CENTER: f32 = 160.5;
 const LINE: f32 = 12.0;
 const MOST_SPACING: f32 = 24.0;
 
-/// The open quest log's lines: quests under way first, then done ones.
+/// The room Cain's bounty takes at the bottom: a heading and one line.
+const BOUNTY_ROOM: f32 = 3.0 * LINE;
+
+/// The open quest log's lines: quests under way first, then done ones,
+/// and Cain's bounty at the bottom.
 pub struct QuestLog {
     /// Quest, done, top of its line on the panel.
     lines: Vec<(QuestId, bool, f32)>,
+    /// What the bounty under way says, if there is one.
+    bounty: Option<String>,
 }
 
 impl QuestLog {
-    /// Spreads the quests the hero knows of over the panel.
-    pub fn new(quests: &Quests) -> QuestLog {
+    /// Spreads the quests the hero knows of over the panel, leaving room
+    /// at the bottom for `bounty`.
+    pub fn new(quests: &Quests, bounty: Option<String>) -> QuestLog {
+        let room = INSIDE.3 - if bounty.is_some() { BOUNTY_ROOM } else { 0.0 };
         let log = quests.log();
         let done = |status: Status| status == Status::Done;
         let under_way = log.iter().filter(|(_, s)| !done(*s)).count();
         // A wider space between the quests under way and the done ones.
         let two_groups = under_way > 0 && under_way < log.len();
         let count = log.len().max(1) as f32;
-        let free = INSIDE.3 - if two_groups { LINE / 2.0 } else { 0.0 };
+        let free = room - if two_groups { LINE / 2.0 } else { 0.0 };
         let spacing = (free / count).floor().min(MOST_SPACING);
         let gap = if two_groups {
             (free - spacing * count).clamp(4.0, LINE)
         } else {
             0.0
         };
-        let first = ((INSIDE.3 - spacing * count - gap) / 2.0).floor();
+        let first = ((room - spacing * count - gap) / 2.0).floor();
         let line = |(i, (id, status)): (usize, (QuestId, Status))| {
             let gap = if done(status) { gap } else { 0.0 };
             (
@@ -51,6 +59,7 @@ impl QuestLog {
         };
         QuestLog {
             lines: log.into_iter().enumerate().map(line).collect(),
+            bounty,
         }
     }
 
@@ -103,6 +112,36 @@ impl QuestLog {
                 art.draw_marker(batch, [left + width + 7.0, y + 2.0], ticks);
             }
         }
+        if let Some(bounty) = &self.bounty {
+            let bottom = INSIDE.1 + INSIDE.3 - LINE;
+            let centered = |text: &str| (CENTER - font.width(text) / 2.0).floor();
+            let title = "CAIN'S BOUNTY";
+            let at = [centered(title), bottom - LINE - 2.0];
+            font.draw(batch, title, at, TextColor::Gold);
+            font.draw(batch, bounty, [centered(bounty), bottom], TextColor::White);
+        }
+    }
+}
+
+/// Draws the hero stats page in the quest log's place: the panel,
+/// `title` on top, and each row's name on the left and value on the right.
+pub fn draw_hero_stats(
+    batch: &mut SpriteBatch,
+    font: &Font,
+    panel: &QuestLogArt,
+    title: &str,
+    rows: &[(&str, String)],
+) {
+    batch.sprite(panel.0, [PANEL.0, PANEL.1], Shade::PLAIN);
+    let left = (CENTER - font.width(title) / 2.0).floor();
+    font.draw(batch, title, [left, INSIDE.1 + 4.0], TextColor::Gold);
+    let spacing = ((INSIDE.3 - 2.0 * LINE) / rows.len().max(1) as f32).min(MOST_SPACING);
+    for (i, (name, value)) in rows.iter().enumerate() {
+        let y = (INSIDE.1 + 2.0 * LINE + spacing * i as f32).floor();
+        // The same margin on both sides, inside the black of the panel.
+        font.draw(batch, name, [CENTER - 128.0, y], TextColor::White);
+        let right = [(CENTER + 128.0).floor(), y];
+        font.draw_right(batch, value, right, TextColor::Gold);
     }
 }
 
@@ -119,6 +158,11 @@ impl QuestLogArt {
         let pictures = load_pictures(assets, sprites, gpu, "data\\quest.cel", &|i| i)?;
         Ok(QuestLogArt(pictures[0]))
     }
+
+    /// The panel's picture (the stash window uses its top).
+    pub fn picture(&self) -> SpriteHandle {
+        self.0
+    }
 }
 
 #[cfg(test)]
@@ -128,9 +172,9 @@ mod tests {
     #[test]
     fn lines_are_spread_around_the_middle() {
         let mut quests = Quests::every();
-        assert_eq!(QuestLog::new(&quests).lines, []);
+        assert_eq!(QuestLog::new(&quests, None).lines, []);
         quests.start(QuestId::Butcher);
-        let log = QuestLog::new(&quests);
+        let log = QuestLog::new(&quests, None);
         assert_eq!(log.lines, [(QuestId::Butcher, false, 26.0 + 138.0)]);
         assert_eq!(log.line_at((160.0, 170.0)), Some(0));
         assert_eq!(log.line_at((160.0, 180.0)), None);
@@ -141,10 +185,17 @@ mod tests {
     fn all_quests_fit() {
         let mut quests = Quests::every().of_hellfire(true);
         QuestId::ALL.into_iter().for_each(|id| quests.start(id));
-        let log = QuestLog::new(&quests);
         let in_game = QuestId::ALL.iter().filter(|&&id| quests.in_game(id));
-        assert_eq!(log.under_way(), in_game.count());
+        let in_game = in_game.count();
+        let log = QuestLog::new(&quests, None);
+        assert_eq!(log.under_way(), in_game);
         let bottom = log.lines.last().unwrap().2 + LINE;
         assert!(bottom <= INSIDE.1 + INSIDE.3, "{bottom}");
+        // With a bounty the quests still fit above it, a line apart.
+        let log = QuestLog::new(&quests, Some("FALLEN ONE: 4 OF 13".into()));
+        assert_eq!(log.under_way(), in_game);
+        let bottom = log.lines.last().unwrap().2 + LINE;
+        assert!(bottom <= INSIDE.1 + INSIDE.3 - BOUNTY_ROOM, "{bottom}");
+        assert!(log.lines.windows(2).all(|w| w[1].2 - w[0].2 >= LINE));
     }
 }

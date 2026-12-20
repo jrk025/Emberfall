@@ -33,7 +33,9 @@ fn missile_sounds(kind: Kind) -> [Option<&'static str>; 2] {
 /// `data/objects.ron` (doors make theirs as they move).
 fn object_sound(id: &str) -> Option<&'static str> {
     Some(match id {
-        "small_chest" | "chest" | "large_chest" | "sign_chest" | "mushroom_patch" => "chest",
+        "small_chest" | "chest" | "large_chest" | "sign_chest" | "mushroom_patch" | "stash" => {
+            "chest"
+        }
         "lever" | "crypt_lever" | "flame_lever" | "skull_lever" => "lever",
         id if id.starts_with("crucified_skeleton") => "lever",
         "sarcophagus" | "crypt_sarcophagus" => "sarcophagus",
@@ -65,6 +67,7 @@ impl World {
             Area::Town => Music::Town,
             Area::Dungeon(depth) => Music::Theme(Theme::of_depth(depth)),
             Area::Quest(level) => Music::Theme(level.theme()),
+            Area::Pit => Music::Theme(Theme::Cathedral),
         }
     }
 

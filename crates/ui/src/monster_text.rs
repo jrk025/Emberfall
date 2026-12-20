@@ -3,7 +3,7 @@
 
 use d1_core::character::Kills;
 use d1_core::monster::Monster;
-use d1_core::monster_data::{Resistance, Resists};
+use d1_core::monster_data::{MonsterClass, Resistance, Resists};
 
 use crate::font::TextColor;
 
@@ -21,16 +21,27 @@ fn elements(resists: Resists) -> [(&'static str, Resistance); 3] {
     ]
 }
 
+/// The kind of creature, which some weapons care about.
+fn class_name(class: MonsterClass) -> &'static str {
+    match class {
+        MonsterClass::Undead => "Undead",
+        MonsterClass::Demon => "Demon",
+        MonsterClass::Animal => "Animal",
+    }
+}
+
 /// Is there anything it takes as `wanted` says?
 fn any(resists: Resists, wanted: Resistance) -> bool {
     elements(resists).iter().any(|(_, r)| *r == wanted)
 }
 
-/// The info box lines for `monster`: its name, and what the hero knows of
+/// The info box lines for `monster`: its name, its kind of creature, and
+/// what the hero knows of
 /// its kind from the `kills` so far. For a unique monster it only says
 /// whether it has any resistances or immunities.
 pub fn description(monster: &Monster, kills: &Kills) -> Vec<(String, TextColor)> {
     let resists = monster.resists();
+    let class = class_name(monster.data().class);
     let white = |text: String| (text, TextColor::White);
     if monster.unique.is_some() {
         let some = |wanted, yes: &str, no: &str| {
@@ -39,6 +50,7 @@ pub fn description(monster: &Monster, kills: &Kills) -> Vec<(String, TextColor)>
         };
         return vec![
             (monster.name().to_string(), TextColor::Gold),
+            white(class.to_string()),
             some(
                 Resistance::Resist,
                 "Some Magic Resistances",
@@ -51,7 +63,8 @@ pub fn description(monster: &Monster, kills: &Kills) -> Vec<(String, TextColor)>
     let killed = kills.of(&kind.id);
     let mut lines = vec![
         white(monster.name().to_string()),
-        white(format!("Total kills: {killed}")),
+        // Shares a line with the kills: the box holds only five lines.
+        white(format!("{class}, total kills: {killed}")),
     ];
     if killed >= KNOWS_LIFE {
         let (least, most) = monster
@@ -119,7 +132,12 @@ mod tests {
         let butcher = unique("the_butcher");
         assert_eq!(
             texts(&butcher, &Kills::default()),
-            ["The Butcher", "Some Magic Resistances", "No Immunities"]
+            [
+                "The Butcher",
+                "Demon",
+                "Some Magic Resistances",
+                "No Immunities"
+            ]
         );
         let lines = description(&butcher, &Kills::default());
         assert_eq!(lines[0].1, TextColor::Gold);
@@ -129,7 +147,7 @@ mod tests {
     fn killing_many_tells_more() {
         let zombie = monster("zombie");
         let mut kills = Kills::default();
-        assert_eq!(texts(&zombie, &kills), ["Zombie", "Total kills: 0"]);
+        assert_eq!(texts(&zombie, &kills), ["Zombie", "Undead, total kills: 0"]);
         for _ in 0..14 {
             kills.add("zombie");
         }
@@ -137,7 +155,7 @@ mod tests {
         kills.add("zombie");
         assert_eq!(
             texts(&zombie, &kills),
-            ["Zombie", "Total kills: 15", "Immune: Magic"]
+            ["Zombie", "Undead, total kills: 15", "Immune: Magic"]
         );
         for _ in 0..15 {
             kills.add("zombie");
@@ -147,7 +165,7 @@ mod tests {
             texts(&zombie, &kills),
             [
                 "Zombie",
-                "Total kills: 30",
+                "Undead, total kills: 30",
                 "Hit Points: 2-3",
                 "Immune: Magic"
             ]

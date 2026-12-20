@@ -29,7 +29,7 @@ pub struct FileInfo {
 /// An open MPQ archive.
 ///
 /// `R` is where the archive's bytes come from: normally a file (see
-/// [`Archive::open`]), but any `Read + Seek` works, e.g. an in-memory
+/// [`Archive::open`]), but any `Read + Seek` works, for example an in-memory
 /// `Cursor<Vec<u8>>` in tests.
 pub struct Archive<R> {
     reader: R,

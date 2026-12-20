@@ -25,6 +25,10 @@ use crate::rng::Rng;
 use crate::shrine::{self, ShrineEffect};
 use crate::spell::{Spell, scale};
 
+/// Where the stash stands in town: on the town square, between Ogden's
+/// tavern and the fountain (the owner chose the place).
+const STASH_NEAR: GridPos = (57, 67);
+
 impl World {
     /// Places the level's objects (after its monsters): squares with a
     /// monster, the stairs and `start` stay free.
@@ -126,28 +130,65 @@ impl World {
     /// The object a click on `square` is aimed at, the original's way:
     /// first one just in front whose picture sticks up over the square,
     /// then one on the square itself, then one diagonally in front. Only
-    /// objects that can be used and that the player can see count.
+    /// objects that can be used and that the player can see count (in
+    /// town, where all is known, every one).
     pub fn object_at_click(&self, square: GridPos, right_half: bool) -> Option<usize> {
         let (x, y) = square;
         let side = if right_half { (x + 1, y) } else { (x, y + 1) };
+        let town = self.area == Area::Town;
         let usable = |p: GridPos, bit: u8| {
             let i = self.objects.iter().position(|o| o.square == p)?;
             let o = &self.objects[i];
-            (o.can_use() && o.data().select & bit != 0 && self.vision.is_visible(p)).then_some(i)
+            let seen = town || self.vision.is_visible(p);
+            (o.can_use() && o.data().select & bit != 0 && seen).then_some(i)
         };
         usable((x + 1, y + 1), 2)
             .or_else(|| usable((x, y), 1))
             .or_else(|| usable(side, 2))
     }
 
-    /// Walk up to object `index` and use it (or break it, for barrels).
-    pub fn operate(&mut self, index: usize) {
-        if self.player.is_down() || self.area == Area::Town {
+    /// Puts the stash in town, on the free square nearest [`STASH_NEAR`]
+    /// with most squares around it free. A stash from an older save is
+    /// moved there (and shut, in case it was saved open). A hero loaded
+    /// onto that square is put beside it ([`World::put_hero`]).
+    pub(super) fn add_stash(&mut self) {
+        let kind = crate::object_data::object("stash");
+        self.objects.retain(|o| o.kind != kind);
+        // Its old square is free again before the new one is picked.
+        self.refresh_object_squares();
+        // Free, with most squares around it free too (not in a lane).
+        let open = |p: GridPos| {
+            let around = (-1..=1)
+                .flat_map(|dy| (-1..=1).map(move |dx| (p.0 + dx, p.1 + dy)))
+                .filter(|&q| q != p && self.map.walkable(q))
+                .count();
+            self.map.walkable(p) && around >= 6 && p != super::TOWN_START
+        };
+        let spot = (0..8).find_map(|r: i32| {
+            (-r..=r)
+                .flat_map(|dy| (-r..=r).map(move |dx| (dx, dy)))
+                .filter(|&(dx, dy)| dx.abs().max(dy.abs()) == r)
+                .map(|(dx, dy)| (STASH_NEAR.0 + dx, STASH_NEAR.1 + dy))
+                .find(|&p| open(p))
+        });
+        let Some(square) = spot else {
             return;
-        }
+        };
+        // Its own dice, so the town's are not changed by it.
+        let stash = Object::new(kind, square, 0, &mut Rng::new(0));
+        self.objects.push(stash);
+        self.refresh_object_squares();
+    }
+
+    /// Walk up to object `index` and use it (or break it, for barrels).
+    /// In town only the stash can be used.
+    pub fn operate(&mut self, index: usize) {
         let Some(o) = self.objects.get(index) else {
             return;
         };
+        if self.player.is_down() || self.area == Area::Town && o.what != What::Stash {
+            return;
+        }
         let square = o.square;
         self.pickup_target = None;
         self.talk_target = None;
@@ -201,6 +242,10 @@ impl World {
 
     /// Uses object `index` and carries out what follows.
     fn use_object(&mut self, index: usize) -> Option<WorldEvent> {
+        if self.objects[index].what == What::Stash {
+            self.object_sound(index);
+            return Some(WorldEvent::OpenStash);
+        }
         let depth = self.depth();
         let hero = &self.player.stats;
         let life_full = hero.life >= hero.max_life;
@@ -892,6 +937,30 @@ mod tests {
             }
         }
         events
+    }
+
+    #[test]
+    fn the_town_has_one_stash_which_opens_its_window() {
+        let level = Level::filled(13, vec![PillarFlags(0); 600]);
+        let mut town = World::town(level, Vec::<TownerData>::new(), (70, 66), 3);
+        let kind = object("stash");
+        assert_eq!(town.objects.len(), 1);
+        assert_eq!(town.objects[0].kind, kind);
+        assert_eq!(town.objects[0].square, STASH_NEAR);
+        // A stash saved somewhere else moves to its place, still only one.
+        town.objects[0].square = (40, 40);
+        town.add_stash();
+        assert_eq!(town.objects.len(), 1, "only one");
+        assert_eq!(town.objects[0].square, STASH_NEAR);
+        // It can be clicked from far away, before the hero has seen it.
+        assert!(!town.vision.is_visible(STASH_NEAR));
+        assert_eq!(town.object_at_click(STASH_NEAR, false), Some(0));
+        // In town only the stash can be used.
+        let chest = put(&mut town, "chest", (66, 66));
+        town.operate(chest);
+        assert_eq!(town.operate_target, None);
+        town.operate(0);
+        assert!(settle(&mut town).contains(&WorldEvent::OpenStash));
     }
 
     #[test]

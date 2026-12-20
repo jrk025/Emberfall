@@ -438,7 +438,7 @@ impl Monster {
         match self.unique_data() {
             _ if self.weakened => Resists::default(),
             Some(u) => u.resists,
-            None if self.difficulty == Difficulty::Hell => self.data().hell_resists,
+            None if self.difficulty >= Difficulty::Hell => self.data().hell_resists,
             None => self.data().resists,
         }
     }
@@ -532,7 +532,7 @@ impl Monster {
     }
 
     /// The table's numbers for animation `index` (stand stands in for a
-    /// missing animation, e.g. the golem has no stand).
+    /// missing animation, for example the golem has no stand).
     pub fn anim_data(&self, index: usize) -> Anim {
         let all = self.data().animations();
         all[index].or(all[anim::WALK]).unwrap_or(Anim {
@@ -656,7 +656,7 @@ impl Monster {
         self.previous_pos = self.current_pos;
     }
 
-    /// Jumps the drawing position onto its square (no sliding), e.g. after
+    /// Jumps the drawing position onto its square (no sliding), for example after
     /// a step was cut short.
     pub fn snap(&mut self) {
         self.current_pos = pillar_center(self.square);

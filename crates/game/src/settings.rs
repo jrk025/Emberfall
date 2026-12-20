@@ -2,6 +2,7 @@
 //! the settings file, the command line (for one run), the options menu and
 //! some keys.
 
+use d1_core::light_field::LightLook;
 use d1_render::layout::{
     CLASSIC_SIZE, ClassicScaling, DisplayMode, ScreenRect, auto_world_zoom, classic_rect,
 };
@@ -177,6 +178,21 @@ pub struct DisplaySettings {
     /// The engine's own light with colors, shadows and glow; otherwise the
     /// original's.
     pub smooth_light: bool,
+    /// In widescreen, the pictures' steps are smoothed into clean slopes,
+    /// instead of every pixel of the original being a sharp block.
+    pub smooth_pictures: bool,
+    /// Our own light, each from 0 to 1 with 0.5 as made: how bright lit
+    /// places are, how much things glow, how deep the colors are, and how
+    /// dark the screen's corners are.
+    pub light_strength: f32,
+    #[allow(missing_docs)]
+    pub glow: f32,
+    #[allow(missing_docs)]
+    pub light_colors: f32,
+    #[allow(missing_docs)]
+    pub dark_corners: f32,
+    /// Fires and lava flicker in our own light.
+    pub flicker: bool,
     /// Sparks and smoke rise from fires, and dust floats in the light.
     pub sparks: bool,
     /// Dying monsters leave blood on floors and walls.
@@ -238,6 +254,12 @@ impl Default for DisplaySettings {
             fps_cap: None,
             gamma: 0.0,
             smooth_light: true,
+            smooth_pictures: false,
+            light_strength: 0.5,
+            glow: 0.5,
+            light_colors: 0.5,
+            dark_corners: 0.5,
+            flicker: true,
             sparks: true,
             blood: true,
             show_fps: false,
@@ -259,12 +281,14 @@ const WINDOW_MODES: [WindowMode; 3] = [
     WindowMode::Borderless,
     WindowMode::Exclusive,
 ];
-/// The views as the menu goes through them: classic 4:3 comes in sharp blocks
-/// or smooth.
-const VIEWS: [(DisplayMode, ClassicScaling); 3] = [
-    (DisplayMode::Widescreen, ClassicScaling::Integer),
-    (DisplayMode::Classic, ClassicScaling::Integer),
-    (DisplayMode::Classic, ClassicScaling::Smooth),
+/// The views as the menu goes through them: widescreen comes with the
+/// pictures' pixels as sharp blocks or smoothed into slopes, classic 4:3 in
+/// sharp blocks or scaled smoothly.
+const VIEWS: [(DisplayMode, ClassicScaling, bool); 4] = [
+    (DisplayMode::Widescreen, ClassicScaling::Integer, false),
+    (DisplayMode::Widescreen, ClassicScaling::Integer, true),
+    (DisplayMode::Classic, ClassicScaling::Integer, false),
+    (DisplayMode::Classic, ClassicScaling::Smooth, false),
 ];
 
 /// The entry after `current` in `options`, or the one before it, if not
@@ -304,11 +328,27 @@ impl DisplaySettings {
             fps_cap,
             gamma,
             smooth_light,
+            smooth_pictures,
+            light_strength,
+            glow,
+            light_colors,
+            dark_corners,
+            flicker,
             sparks,
             blood,
             show_fps,
             show_overlay
         )
+    }
+
+    /// How our own light should look, from the settings' sliders.
+    pub fn light_look(&self) -> LightLook {
+        LightLook {
+            // From half (dimmer) to twice (brighter).
+            strength: 2f32.powf(2.0 * self.light_strength - 1.0),
+            colors: 2.0 * self.light_colors,
+            flicker: self.flicker,
+        }
     }
 
     /// True in either fullscreen mode.
@@ -345,15 +385,26 @@ impl DisplaySettings {
     /// Widescreen → classic 4:3 in sharp blocks → classic, smooth, or back.
     pub fn step_view(&mut self, forward: bool) {
         let now = match self.display_mode {
-            DisplayMode::Widescreen => VIEWS[0],
-            DisplayMode::Classic => (DisplayMode::Classic, self.classic_scaling),
+            DisplayMode::Widescreen => VIEWS[usize::from(self.smooth_pictures)],
+            DisplayMode::Classic => (DisplayMode::Classic, self.classic_scaling, false),
         };
-        (self.display_mode, self.classic_scaling) = step_in(&VIEWS, now, forward);
+        let scaling;
+        (self.display_mode, scaling, self.smooth_pictures) = step_in(&VIEWS, now, forward);
+        if self.display_mode == DisplayMode::Classic {
+            self.classic_scaling = scaling;
+        }
+    }
+
+    /// The pictures are smoothed now (see `smooth_pictures`): only in
+    /// widescreen, where a pixel of them is several on the screen.
+    pub fn smooths_pictures(&self) -> bool {
+        self.smooth_pictures && self.display_mode == DisplayMode::Widescreen
     }
 
     /// The view for the options menu.
     pub fn view_name(&self) -> &'static str {
         match (self.display_mode, self.classic_scaling) {
+            (DisplayMode::Widescreen, _) if self.smooth_pictures => "WIDE SMOOTH",
             (DisplayMode::Widescreen, _) => "WIDE",
             (DisplayMode::Classic, ClassicScaling::Integer) => "4:3 SHARP",
             (DisplayMode::Classic, ClassicScaling::Smooth) => "4:3 SMOOTH",
@@ -470,6 +521,12 @@ pub struct PlaySettings {
     pub exp_text: bool,
     /// Items in the inventory and the shops are compared with what is worn.
     pub compare_items: bool,
+    /// The side panels have a handle to drag them around the screen.
+    pub move_windows: bool,
+    /// Where the character panel, quest log, inventory, spell book and
+    /// stash were moved to, from their original places (UI units), in that
+    /// order. A list, so older files with fewer still read.
+    pub window_moves: Vec<Option<[f32; 2]>>,
     /// The intro has been shown: it is only played by itself once.
     pub intro_seen: bool,
 }
@@ -485,6 +542,8 @@ impl Default for PlaySettings {
             monster_life: true,
             exp_text: true,
             compare_items: true,
+            move_windows: false,
+            window_moves: Vec::new(),
             intro_seen: false,
         }
     }
@@ -566,6 +625,7 @@ mod tests {
         let mut now = started.clone();
         now.step_view(true);
         now.step_view(true);
+        now.step_view(true);
         assert_eq!(
             now.to_keep(&started, &kept).classic_scaling,
             ClassicScaling::Smooth
@@ -584,18 +644,28 @@ mod tests {
     fn the_options_go_through_every_mode() {
         let mut s = DisplaySettings::default();
         let mut seen = Vec::new();
-        for _ in 0..3 {
-            seen.push((s.window_name(), s.view_name()));
+        for _ in 0..4 {
+            seen.push((s.window_name(), s.view_name(), s.smooths_pictures()));
             s.step_window_mode(true);
             s.step_view(true);
         }
         let all = [
-            ("WINDOW", "WIDE"),
-            ("BORDERLESS", "4:3 SHARP"),
-            ("EXCLUSIVE", "4:3 SMOOTH"),
+            ("WINDOW", "WIDE", false),
+            ("BORDERLESS", "WIDE SMOOTH", true),
+            ("EXCLUSIVE", "4:3 SHARP", false),
+            ("WINDOW", "4:3 SMOOTH", false),
         ];
         assert_eq!(seen, all);
-        assert_eq!((s.window_name(), s.view_name()), all[0]);
+        assert_eq!(s.view_name(), "WIDE");
+        // Back the other way, and 4:3 by the key keeps the choice for later.
+        s.step_view(false);
+        assert_eq!(s.view_name(), "4:3 SMOOTH");
+        let mut s = DisplaySettings::default();
+        s.step_view(true);
+        s.toggle_display_mode();
+        assert!(!s.smooths_pictures());
+        s.toggle_display_mode();
+        assert_eq!(s.view_name(), "WIDE SMOOTH");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Golden tests for the level formats (CEL tiles, MIN, TIL, SOL, DUN) on the
-//! real `DIABDAT.MPQ`. Skipped when it's missing (e.g. on CI).
+//! real `DIABDAT.MPQ`. Skipped when it's missing (for example on CI).
 //!
 //! The checks only pass if we read the formats right: every graphic a MIN
 //! entry points at must exist, have one shape only, have the size that

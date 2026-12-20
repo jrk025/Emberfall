@@ -14,11 +14,11 @@ use d1_core::loading::LoadingPicture;
 use d1_core::math::Vec2;
 use d1_core::spell::{CastError, Source, Spell};
 use d1_core::talk::Townsperson;
-use d1_core::world::{Area, Order, Realm, World, WorldEvent};
-use d1_net::{Belongings, Guest, Happening, Host, Joining, News};
+use d1_core::world::{Area, MAX_HEROES, Order, Realm, World, WorldEvent};
+use d1_net::{Beacon, Belongings, Finder, GameInfo, Guest, Happening, Host, Joining, News};
 use d1_net::{PORT, Place, Start, own_address};
 use d1_render::SpriteBatch;
-use d1_ui::menu::{HeroChoice, SavedHero};
+use d1_ui::menu::{FoundGame, HeroChoice, SavedHero, Screen};
 use d1_ui::{Font, Menu, TextColor};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::KeyCode;
@@ -40,6 +40,8 @@ pub(super) enum Party {
         host: Host,
         /// Where the others can join.
         address: String,
+        /// Answers players on the home network who look for games.
+        beacon: Option<Beacon>,
     },
     /// The game runs on the host's computer.
     Guest(Box<Guest>),
@@ -150,9 +152,44 @@ impl App {
         };
         let address = own_address().map_or("THIS COMPUTER".to_string(), |a| a.to_string());
         log::info!("Hosting a game at {address}, port {}", host.port());
-        next.party = Some(Party::Host { host, address });
+        // Only a game on the normal port can be found (tests use other ports).
+        let beacon = if port == PORT {
+            Beacon::open(PORT)
+        } else {
+            None
+        };
+        next.party = Some(Party::Host {
+            host,
+            address,
+            beacon,
+        });
         next.world.play_with_several();
         self.enter(next)
+    }
+
+    /// While the game list is open: looks for games on the home network and
+    /// updates the list.
+    pub(super) fn look_for_games(&mut self) {
+        let listing = self.menu.as_ref().map(Menu::screen) == Some(Screen::Games);
+        if !listing {
+            self.finder = None;
+            return;
+        }
+        if self.finder.is_none() {
+            self.finder = Finder::start(PORT);
+        }
+        let (Some(finder), Some(menu)) = (&mut self.finder, &mut self.menu) else {
+            return;
+        };
+        if finder.look() {
+            let hellfire = self.assets.have_hellfire();
+            let games = finder.games().into_iter().map(|game| FoundGame {
+                address: game.address.to_string(),
+                about: about(&game.info, hellfire),
+                hero: game.info.hero,
+            });
+            menu.set_found(games.collect());
+        }
     }
 
     /// Sets out to the game at `address`.
@@ -304,7 +341,21 @@ impl App {
                 self.world.monsters_wait = self.speech.is_some();
                 self.world.tick().into_iter().collect()
             }
-            Some(Party::Host { host, .. }) => {
+            Some(Party::Host { host, beacon, .. }) => {
+                // Answer players who look for games.
+                if let Some(beacon) = beacon {
+                    let guests = host.guests();
+                    let hero = &self.world.player.stats;
+                    let info = GameInfo {
+                        hero: hero.name.clone(),
+                        class: hero.class.class,
+                        level: hero.level,
+                        difficulty: self.world.quests.difficulty,
+                        players: guests + 1,
+                        hellfire: self.world.quests.hellfire,
+                    };
+                    beacon.answer(&info, host.port());
+                }
                 let mut realm = Realm {
                     here: &mut self.world,
                     elsewhere: &mut self.visited,
@@ -464,9 +515,22 @@ pub(super) fn draw_names(
     }
 }
 
+/// The details line of a found game. `hellfire`: the player's own game is
+/// Hellfire.
+fn about(info: &GameInfo, hellfire: bool) -> String {
+    if info.hellfire != hellfire {
+        let game = if info.hellfire { "HELLFIRE" } else { "DIABLO" };
+        return format!("A GAME OF {game}");
+    }
+    let class = info.class.data().name.to_uppercase();
+    let difficulty = info.difficulty.name().to_uppercase();
+    let (level, players) = (info.level, info.players);
+    format!("LEVEL {level} {class}, {difficulty}, {players} OF {MAX_HEROES}")
+}
+
 /// Writes where others can join, as long as the host is alone.
 pub(super) fn draw_address(batch: &mut SpriteBatch, font: &Font, party: Option<&Party>) {
-    if let Some(Party::Host { host, address }) = party
+    if let Some(Party::Host { host, address, .. }) = party
         && host.guests() == 0
     {
         let line = format!("Waiting for players. Address: {address}");
@@ -522,7 +586,7 @@ mod tests {
         let Some(mut app) = app() else { return };
         app.options.saves = Some(folder.clone());
         // Somebody who plays alone takes their things along.
-        app.start_game(Class::Rogue, "Ada".to_string(), Difficulty::Normal)
+        app.start_game(Class::Rogue, "Ada".to_string(), Difficulty::Normal, false)
             .unwrap();
         app.world.player.stats.inventory.add_gold(900);
         app.save_game().unwrap();
@@ -577,7 +641,7 @@ mod tests {
     #[test]
     fn what_is_closed_fades_away() {
         let Some(mut app) = app() else { return };
-        app.start_game(Class::Rogue, "Ada".to_string(), Difficulty::Normal)
+        app.start_game(Class::Rogue, "Ada".to_string(), Difficulty::Normal, false)
             .unwrap();
         let moment = Duration::from_millis(50);
         app.shop = Some(Store::new(Keeper::Smith, app.town_view()));
@@ -606,7 +670,7 @@ mod tests {
     #[test]
     fn alone_the_player_sees_what_they_say() {
         let Some(mut app) = app() else { return };
-        app.start_game(Class::Rogue, "Ada".to_string(), Difficulty::Normal)
+        app.start_game(Class::Rogue, "Ada".to_string(), Difficulty::Normal, false)
             .unwrap();
         app.chat.open();
         app.chat_key(KeyCode::KeyH, Some("hi"));
@@ -615,6 +679,38 @@ mod tests {
         // The next game begins without it.
         app.leave_game(app.menus(Menu::new));
         assert!(!app.chat.has(Some("Ada"), "hi"));
+    }
+
+    #[test]
+    fn a_hosted_game_is_found_at_home() {
+        let Some(mut host) = app() else { return };
+        assert!(host.host_at(0, new_hero(Class::Warrior, "Aidan"), Difficulty::Nightmare));
+        // Use a free port, not 6113, so the test works next to a running game.
+        let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let Some(Party::Host {
+            host: door, beacon, ..
+        }) = &mut host.party
+        else {
+            panic!("hosting");
+        };
+        *beacon = Beacon::open(port);
+        let tcp = door.port();
+        let mut finder = Finder::start(port).unwrap();
+        until("the game is found", || {
+            host.tick();
+            finder.look();
+            !finder.games().is_empty()
+        });
+        let game = &finder.games()[0];
+        assert_eq!(
+            (game.address.port(), game.info.hero.as_str()),
+            (tcp, "Aidan")
+        );
+        let seen = about(&game.info, false);
+        assert_eq!(seen, "LEVEL 1 WARRIOR, NIGHTMARE, 1 OF 4");
+        assert_eq!(about(&game.info, true), "A GAME OF DIABLO");
     }
 
     #[test]

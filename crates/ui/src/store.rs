@@ -2,13 +2,18 @@
 //! recharging and identifying, laid out like the original's store screens.
 //! See "Text boxes and stores" in `docs/mechanics/ui.md`.
 
+use d1_core::bounty::Bounty;
 use d1_core::character::Character;
+use d1_core::difficulty::Difficulty;
 use d1_core::inventory::BELT_SIZE;
-use d1_core::item::Item;
+use d1_core::item::{Item, Quality};
+use d1_core::item_data::Misc;
 use d1_core::quest::Quests;
 use d1_core::rng::Rng;
 use d1_core::shop::{self, Buyer, IDENTIFY_COST, Place, ShopError, Shops, Stock, WIRT_LOOK_COST};
 use d1_core::talk::Townsperson;
+use d1_core::world::PIT_LEVEL;
+use d1_core::{lucky, rest};
 use d1_render::{Shade, SpriteBatch};
 
 use crate::font::{Font, TextColor};
@@ -68,6 +73,8 @@ pub enum Keeper {
     Barmaid,
     /// Farnham (only talks).
     Drunk,
+    /// The zombie in the graveyard (leads into the pit).
+    Grave,
 }
 
 impl Keeper {
@@ -82,6 +89,7 @@ impl Keeper {
             Townsperson::Ogden => Keeper::Tavern,
             Townsperson::Gillian => Keeper::Barmaid,
             Townsperson::Farnham => Keeper::Drunk,
+            Townsperson::GraveKeeper => Keeper::Grave,
             Townsperson::WoundedMan | Townsperson::Cow | Townsperson::Lester => return None,
         })
     }
@@ -97,6 +105,7 @@ impl Keeper {
             Keeper::Tavern => Townsperson::Ogden,
             Keeper::Barmaid => Townsperson::Gillian,
             Keeper::Drunk => Townsperson::Farnham,
+            Keeper::Grave => Townsperson::GraveKeeper,
         }
     }
 
@@ -111,6 +120,7 @@ impl Keeper {
             Keeper::Tavern => &["THE TAVERN OF", "THE RISING SUN"],
             Keeper::Barmaid => &["GILLIAN"],
             Keeper::Drunk => &["FARNHAM"],
+            Keeper::Grave => &["THE GRAVE KEEPER"],
         }
     }
 }
@@ -128,6 +138,13 @@ pub enum StoreEvent {
     Leave,
     /// The townsperson says this line (see `d1_core::speech`).
     Say(&'static str),
+    /// The hero goes down into the pit, its monsters as strong as on this
+    /// difficulty.
+    EnterPit(Difficulty),
+    /// A lucky box was opened.
+    BoxOpened,
+    /// The hero rests at Ogden's: close the menu, the night goes by.
+    Rested,
 }
 
 /// Keys the menus use.
@@ -192,6 +209,14 @@ enum Screen {
     Identify,
     /// What the hero can ask about.
     Talk,
+    /// The pit's difficulties (the grave keeper).
+    Pit,
+    /// Cain's bounty.
+    Bounty,
+    /// Wirt's lucky box.
+    Lucky,
+    /// A night at Ogden's.
+    Rest,
 }
 
 /// Something the hero pays or gets paid for.
@@ -275,6 +300,18 @@ enum Choice {
     /// Ask about a quest: their line about it.
     Topic(&'static str),
     Gossip,
+    /// Into the pit on this difficulty.
+    EnterPit(Difficulty),
+    /// Take the bounty on offer.
+    TakeBounty,
+    /// Take the reward of the bounty done.
+    ClaimBounty,
+    /// Give up the bounty.
+    DropBounty,
+    /// Buy one of Wirt's lucky boxes.
+    BuyBox,
+    /// Rest for the night at Ogden's.
+    Rest,
     Back,
 }
 
@@ -442,10 +479,17 @@ impl Store {
     fn deals(&self, town: TownView<'_>) -> Vec<Deal> {
         let hero = town.hero;
         match self.screen {
-            Screen::Main | Screen::Talk => Vec::new(),
-            Screen::Buy(stock) => (0..town.shops.items(stock).len())
-                .map(|i| Deal::Buy(stock, i))
-                .collect(),
+            Screen::Main | Screen::Talk | Screen::Pit | Screen::Bounty => Vec::new(),
+            Screen::Lucky | Screen::Rest => Vec::new(),
+            Screen::Buy(stock) => {
+                let items = town.shops.items(stock);
+                // The game's rule: no potions for sale.
+                let dry = town.quests.rules.no_potions;
+                (0..items.len())
+                    .filter(|&i| !(dry && is_potion(items[i])))
+                    .map(|i| Deal::Buy(stock, i))
+                    .collect()
+            }
             Screen::Sell(buyer) => places(hero, false, |i| shop::buys(buyer, i))
                 .map(|p| Deal::Sell(buyer, p))
                 .collect(),
@@ -498,6 +542,10 @@ impl Store {
         match self.screen {
             Screen::Main => self.main_page(&mut page, town),
             Screen::Talk => self.talk_page(&mut page, town),
+            Screen::Pit => pit_page(&mut page),
+            Screen::Bounty => bounty_page(&mut page, town.hero),
+            Screen::Lucky => lucky_page(&mut page, town.hero),
+            Screen::Rest => rest_page(&mut page, town.hero),
             Screen::Buy(Stock::Wirt) => {
                 page.header(self.title(town), town.hero);
                 item(&mut page, 10, Deal::Buy(Stock::Wirt, 0), true);
@@ -520,7 +568,8 @@ impl Store {
     fn title(&self, town: TownView<'_>) -> &'static str {
         let empty = self.deals(town).is_empty();
         match self.screen {
-            Screen::Main | Screen::Talk => "",
+            Screen::Main | Screen::Talk | Screen::Pit | Screen::Bounty => "",
+            Screen::Lucky | Screen::Rest => "",
             Screen::Buy(Stock::Premium) => "MY FINEST GOODS:",
             Screen::Buy(Stock::Wirt) => "THIS IS WHAT I HAVE:",
             Screen::Buy(_) => "TODAY'S GOODS:",
@@ -542,6 +591,20 @@ impl Store {
             page.text(first + 2 * i, *title);
         }
         page.dividers.push(5);
+        if self.keeper == Keeper::Grave {
+            // The rules are long: the wide box holds them.
+            page.wide = true;
+            page.text(8, "WAVES OF THE DEAD WAIT BELOW.");
+            page.text(10, "YOU GET HALF OF WHAT THEY DROP,");
+            page.text(12, "AND NOTHING IS SAVED DOWN THERE.");
+            if town.hero.level < PIT_LEVEL {
+                page.text(16, format!("COME BACK AT LEVEL {PIT_LEVEL}."));
+            } else {
+                page.option(16, "ENTER THE PIT", Choice::Open(Screen::Pit));
+            }
+            page.option(20, "LEAVE", Choice::Back);
+            return;
+        }
         let buy = |stock| Choice::Open(Screen::Buy(stock));
         let wirt_sells = self.keeper == Keeper::Boy && town.shops.wirt.is_some();
         let options: &[(usize, &str, Choice)] = match self.keeper {
@@ -564,11 +627,21 @@ impl Store {
             ],
             Keeper::Elder => &[
                 (14, "IDENTIFY ITEMS", Choice::Open(Screen::Identify)),
+                (16, "BOUNTIES", Choice::Open(Screen::Bounty)),
                 (18, "LEAVE", Choice::Back),
             ],
             Keeper::Boy if wirt_sells => &[
+                (16, "LUCKY BOX", Choice::Open(Screen::Lucky)),
                 (18, "LET ME SEE IT", Choice::LookAtWirt),
                 (20, "LEAVE", Choice::Back),
+            ],
+            Keeper::Boy => &[
+                (16, "LUCKY BOX", Choice::Open(Screen::Lucky)),
+                (18, "LEAVE", Choice::Back),
+            ],
+            Keeper::Tavern => &[
+                (16, "REST FOR THE NIGHT", Choice::Open(Screen::Rest)),
+                (18, "LEAVE", Choice::Back),
             ],
             _ => &[(18, "LEAVE", Choice::Back)],
         };
@@ -753,6 +826,36 @@ impl Store {
         match choice {
             Choice::Back => return self.back(town),
             Choice::Topic(said) => return StoreEvent::Say(said),
+            Choice::EnterPit(difficulty) => return StoreEvent::EnterPit(difficulty),
+            Choice::TakeBounty => town.hero.bounty = Some(Bounty::offer(town.hero)),
+            Choice::DropBounty => town.hero.bounty = None,
+            Choice::BuyBox => return self.buy_box(town),
+            Choice::Rest => {
+                if let Some(why) = rest::refused(town.hero) {
+                    self.over = Some(Over::Message(why));
+                } else if rest::rest(town.hero) {
+                    return StoreEvent::Rested;
+                }
+            }
+            Choice::ClaimBounty => {
+                let Some(bounty) = town.hero.bounty.clone() else {
+                    return StoreEvent::Nothing;
+                };
+                // Tried on a copy: the item goes to Cain only if the gold fits.
+                let mut after = town.hero.inventory.clone();
+                if let Some(index) = bounty.item_in_pack(town.hero) {
+                    after.take_from_grid(index);
+                } else if !bounty.is_done(town.hero) {
+                    return StoreEvent::Nothing;
+                }
+                if after.add_gold(bounty.gold as i32) > 0 {
+                    self.over = Some(Over::Message("MAKE ROOM FOR THE GOLD FIRST"));
+                } else {
+                    town.hero.inventory = after;
+                    town.hero.bounty = None;
+                    town.hero.bounties_done += 1;
+                }
+            }
             Choice::Gossip => {
                 let said = self.keeper.person().random_gossip(town.rng);
                 return said.map_or(StoreEvent::Nothing, StoreEvent::Say);
@@ -826,6 +929,41 @@ impl Store {
 
     /// Goes back one step: from a question to its list, from a list to the
     /// first screen, and from there out of the menu.
+    /// Sells the hero one of Wirt's lucky boxes, if they can pay, have
+    /// room and he has one left.
+    fn buy_box(&mut self, town: &mut Town<'_>) -> StoreEvent {
+        let hero = &mut *town.hero;
+        let price = lucky::price(hero);
+        if hero.boxes_this_visit >= lucky::PER_VISIT {
+            return StoreEvent::Nothing;
+        }
+        if hero.inventory.gold() < price {
+            self.over = Some(Over::Message("THAT IS MORE GOLD THAN YOU HAVE"));
+            return StoreEvent::Chosen;
+        }
+        // Made first, to see that it fits; an item that won't is not sold.
+        let mut found = hero.found_uniques;
+        let mut maker = hero.clone();
+        let item = lucky::open(&mut maker, town.rng);
+        found |= maker.found_uniques;
+        let mut after = hero.inventory.clone();
+        if !after.take_gold(price) || after.auto_place(item.clone()).is_err() {
+            self.over = Some(Over::Message("MAKE ROOM FIRST"));
+            return StoreEvent::Chosen;
+        }
+        hero.inventory = after;
+        hero.found_uniques = found;
+        hero.boxes_this_visit += 1;
+        hero.record.boxes_opened += 1;
+        let said = match item.quality {
+            Quality::Normal => "JUNK. BETTER LUCK NEXT TIME.",
+            Quality::Magic => "SOMETHING MAGIC IS INSIDE!",
+            Quality::Unique => "A UNIQUE ITEM! WHAT LUCK!",
+        };
+        self.over = Some(Over::Message(said));
+        StoreEvent::BoxOpened
+    }
+
     fn back(&mut self, town: &Town<'_>) -> StoreEvent {
         if self.over.take().is_some() {
             self.turned = Fade::default();
@@ -928,6 +1066,125 @@ impl Store {
     }
 }
 
+/// The pit's page: its rules and the three difficulties.
+fn pit_page(page: &mut Page) {
+    page.wide = true;
+    page.text(2, "CHOOSE YOUR TRIAL");
+    page.dividers.push(5);
+    page.text(7, "EVERY 10TH WAVE A WAY OUT OPENS:");
+    page.text(9, "LEAVE THERE AND KEEP IT ALL.");
+    page.text(11, "FALL, AND YOU LOSE WHAT YOU FOUND");
+    page.text(13, "AND KEEP A QUARTER OF THE EXPERIENCE.");
+    for (i, difficulty) in Difficulty::ALL.into_iter().enumerate() {
+        let name = difficulty.name().to_uppercase();
+        page.option(16 + 2 * i, name, Choice::EnterPit(difficulty));
+    }
+    page.option(BACK_ROW, "BACK", Choice::Back);
+}
+
+/// Cain's bounty page: the one on offer, the one under way, or the
+/// reward of the one done.
+fn bounty_page(page: &mut Page, hero: &Character) {
+    page.wide = true;
+    page.text(2, format!("BOUNTY {}", hero.bounties_done + 1));
+    page.dividers.push(5);
+    match &hero.bounty {
+        None => {
+            let offer = Bounty::offer(hero);
+            let ask = match offer.bring {
+                Some(_) => "BRING ME ONE OF THESE:".to_string(),
+                None => format!("SLAY {} OF THESE:", offer.count),
+            };
+            page.text(8, ask);
+            page.text(10, offer.what());
+            page.text(13, format!("REWARD: {} GOLD", offer.gold));
+            page.option(17, "TAKE IT", Choice::TakeBounty);
+        }
+        Some(bounty) if bounty.is_done(hero) => {
+            let (said, take) = match bounty.bring {
+                Some(_) => ("YOU HAVE FOUND IT. GIVE IT TO ME.", "GIVE IT TO CAIN"),
+                None => ("THE BOUNTY IS DONE. WELL FOUGHT.", "TAKE THE REWARD"),
+            };
+            page.text(8, said);
+            page.text(10, bounty.what());
+            page.text(13, format!("REWARD: {} GOLD", bounty.gold));
+            page.option(17, take, Choice::ClaimBounty);
+        }
+        Some(bounty) if bounty.bring.is_some() => {
+            page.text(8, "BRING ME ONE OF THESE:");
+            page.text(10, bounty.what());
+            page.text(12, "CARRY IT IN YOUR PACK");
+            page.text(14, format!("REWARD: {} GOLD", bounty.gold));
+            page.option(18, "GIVE IT UP", Choice::DropBounty);
+        }
+        Some(bounty) => {
+            page.text(8, format!("SLAY {} OF THESE:", bounty.count));
+            page.text(10, bounty.name().to_uppercase());
+            page.text(
+                12,
+                format!("SLAIN: {} OF {}", bounty.slain(hero), bounty.count),
+            );
+            page.text(14, format!("REWARD: {} GOLD", bounty.gold));
+            page.option(18, "GIVE IT UP", Choice::DropBounty);
+        }
+    }
+    page.option(BACK_ROW, "BACK", Choice::Back);
+}
+
+/// Wirt's lucky box: the price, what may be inside, how many are left.
+fn lucky_page(page: &mut Page, hero: &Character) {
+    page.wide = true;
+    page.text(2, "WIRT'S LUCKY BOX");
+    page.dividers.push(5);
+    page.text(7, "A SEALED BOX. NO LOOKING INSIDE.");
+    page.text(9, format!("PRICE: {} GOLD", lucky::price(hero)));
+    let [plain, magic, strong, unique] = lucky::ODDS;
+    page.text(11, format!("JUNK {plain}%   MAGIC {magic}%"));
+    page.text(12, format!("STRONG MAGIC {strong}%   UNIQUE {unique}%"));
+    let left = lucky::PER_VISIT.saturating_sub(hero.boxes_this_visit);
+    page.text(14, format!("BOXES LEFT UNTIL YOUR NEXT TRIP DOWN: {left}"));
+    if left > 0 {
+        page.option(17, "BUY A BOX", Choice::BuyBox);
+    } else {
+        page.text(17, "COME BACK LATER.");
+    }
+    page.option(BACK_ROW, "BACK", Choice::Back);
+}
+
+/// A night at Ogden's: what it gives, what it costs, and when.
+fn rest_page(page: &mut Page, hero: &Character) {
+    page.wide = true;
+    page.text(2, "A ROOM FOR THE NIGHT");
+    page.dividers.push(5);
+    page.text(7, "SLEEP WELL AND FIGHT BETTER:");
+    page.text(9, "A TENTH MORE EXPERIENCE FOR");
+    page.text(10, "10 MINUTES IN THE DUNGEON.");
+    page.text(12, format!("PRICE: {} GOLD", rest::price(hero)));
+    match rest::minutes_to_wait(hero) {
+        0 => page.option(16, "REST", Choice::Rest),
+        wait => {
+            page.text(15, "YOU ARE NOT TIRED YET.");
+            page.text(16, format!("COME BACK IN {wait} MINUTES OF PLAY."));
+        }
+    }
+    page.option(BACK_ROW, "BACK", Choice::Back);
+}
+
+/// A potion of healing, mana or rejuvenation.
+fn is_potion(item: &Item) -> bool {
+    matches!(
+        item.data().misc,
+        Some(
+            Misc::Healing
+                | Misc::FullHealing
+                | Misc::Mana
+                | Misc::FullMana
+                | Misc::Rejuvenation
+                | Misc::FullRejuvenation
+        )
+    )
+}
+
 /// Why a deal fell through.
 fn no_deal(why: ShopError) -> &'static str {
     match why {
@@ -1028,6 +1285,143 @@ mod tests {
         assert_eq!(store.key(StoreKey::Escape, &mut town), StoreEvent::Chosen);
         assert_eq!((store.screen, store.marked), (Screen::Main, 14));
         assert_eq!(store.key(StoreKey::Escape, &mut town), StoreEvent::Leave);
+    }
+
+    #[test]
+    fn the_pit_opens_at_level_ten() {
+        let mut visit = Visit::new(0);
+        let entry = |visit: &mut Visit| {
+            let store = Store::new(Keeper::Grave, visit.town().view());
+            let page = store.page(visit.town().view());
+            page.lines
+                .iter()
+                .any(|l| l.choice == Some(Choice::Open(Screen::Pit)))
+        };
+        assert!(!entry(&mut visit), "a new hero is turned away");
+        visit.hero.level = PIT_LEVEL;
+        assert!(entry(&mut visit));
+    }
+
+    #[test]
+    fn cain_gives_bounties_and_pays_for_them() {
+        let mut visit = Visit::new(0);
+        let mut store = Store::new(Keeper::Elder, visit.town().view());
+        let row_of = |store: &Store, visit: &mut Visit, wanted: Choice| {
+            let page = store.page(visit.town().view());
+            page.lines
+                .iter()
+                .find(|l| l.choice == Some(wanted))
+                .map(|l| l.row)
+        };
+        let bounties = row_of(&store, &mut visit, Choice::Open(Screen::Bounty)).unwrap();
+        store.choose(bounties, &mut visit.town());
+        let take = row_of(&store, &mut visit, Choice::TakeBounty).unwrap();
+        store.choose(take, &mut visit.town());
+        let bounty = visit.hero.bounty.clone().expect("taken");
+        assert_eq!(
+            row_of(&store, &mut visit, Choice::ClaimBounty),
+            None,
+            "not done yet"
+        );
+        for _ in 0..bounty.count {
+            visit.hero.kills.add(&bounty.kind);
+        }
+        let claim = row_of(&store, &mut visit, Choice::ClaimBounty).unwrap();
+        store.choose(claim, &mut visit.town());
+        assert_eq!(visit.hero.inventory.gold(), bounty.gold as i32);
+        assert_eq!(
+            (visit.hero.bounty.is_none(), visit.hero.bounties_done),
+            (true, 1)
+        );
+        // An item bounty: the item goes to Cain with the reward paid.
+        let wanted = d1_core::bounty::Wanted {
+            kind: d1_core::item_data::ItemKind::Ring,
+            quality: d1_core::item::Quality::Magic,
+        };
+        visit.hero.bounty = Some(Bounty {
+            kind: String::new(),
+            count: 1,
+            from: 0,
+            gold: 700,
+            bring: Some(wanted),
+        });
+        assert_eq!(row_of(&store, &mut visit, Choice::ClaimBounty), None);
+        let mut ring = Item::plain(d1_core::item_data::base("ring"), 0, &mut Rng::new(1));
+        ring.quality = d1_core::item::Quality::Magic;
+        visit.hero.inventory.auto_place(ring).unwrap();
+        let items = visit.hero.inventory.grid().len();
+        let claim = row_of(&store, &mut visit, Choice::ClaimBounty).unwrap();
+        store.choose(claim, &mut visit.town());
+        assert_eq!(visit.hero.inventory.gold(), bounty.gold as i32 + 700);
+        assert!(
+            visit.hero.inventory.grid().len() < items,
+            "the ring is gone"
+        );
+        assert_eq!(visit.hero.bounties_done, 2);
+    }
+
+    /// The row of the line that makes `wanted`.
+    fn row(store: &Store, visit: &mut Visit, wanted: Choice) -> Option<usize> {
+        let page = store.page(visit.town().view());
+        page.lines
+            .iter()
+            .find(|l| l.choice == Some(wanted))
+            .map(|l| l.row)
+    }
+
+    #[test]
+    fn wirt_sells_three_lucky_boxes_a_visit() {
+        let mut visit = Visit::new(20_000);
+        let mut store = Store::new(Keeper::Boy, visit.town().view());
+        let open = row(&store, &mut visit, Choice::Open(Screen::Lucky)).unwrap();
+        store.choose(open, &mut visit.town());
+        for bought in 1..=3 {
+            store.over = None;
+            let buy = row(&store, &mut visit, Choice::BuyBox).unwrap();
+            let items = visit.hero.inventory.grid().len();
+            assert_eq!(store.choose(buy, &mut visit.town()), StoreEvent::BoxOpened);
+            assert_eq!(visit.hero.boxes_this_visit, bought);
+            assert!(
+                visit.hero.inventory.grid().len() > items,
+                "the item is in the pack"
+            );
+        }
+        store.over = None;
+        assert_eq!(row(&store, &mut visit, Choice::BuyBox), None, "sold out");
+        assert_eq!(visit.hero.inventory.gold(), 20_000 - 3 * 1000);
+        assert_eq!(visit.hero.record.boxes_opened, 3);
+    }
+
+    #[test]
+    fn ogden_lets_a_room_for_the_night() {
+        let mut visit = Visit::new(5000);
+        let mut store = Store::new(Keeper::Tavern, visit.town().view());
+        let open = row(&store, &mut visit, Choice::Open(Screen::Rest)).unwrap();
+        store.choose(open, &mut visit.town());
+        let sleep = row(&store, &mut visit, Choice::Rest).unwrap();
+        assert_eq!(store.choose(sleep, &mut visit.town()), StoreEvent::Rested);
+        assert_eq!(visit.hero.inventory.gold(), 5000 - 100);
+        assert!(visit.hero.rested_ticks > 0);
+        assert_eq!(row(&store, &mut visit, Choice::Rest), None, "not tired yet");
+    }
+
+    #[test]
+    fn the_no_potions_rule_empties_pepins_potions() {
+        let mut visit = Visit::new(5000);
+        let store = Store {
+            screen: Screen::Buy(Stock::Healer),
+            ..Store::new(Keeper::Healer, visit.town().view())
+        };
+        let all = store.deals(visit.town().view()).len();
+        visit.quests.rules.no_potions = true;
+        let left = store.deals(visit.town().view());
+        assert!(left.len() < all, "{} of {all}", left.len());
+        for deal in left {
+            let Deal::Buy(stock, i) = deal else {
+                unreachable!()
+            };
+            assert!(!is_potion(visit.shops.items(stock)[i]));
+        }
     }
 
     #[test]

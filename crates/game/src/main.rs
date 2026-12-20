@@ -6,6 +6,7 @@
 // No console window beside the game. Debug builds keep it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod afterglow;
 mod app;
 mod automap_view;
 mod blood;
@@ -66,7 +67,7 @@ USAGE: Emberfall [OPTIONS]
 
 Without options about the game itself the menus open first. --level, --seed,
 --at, --class, --difficulty, --hero-level, --autocast, --peaceful,
---only-bosses, --hover, --descend, --walkers, --battle and --benchmark start a
+--only-bosses, --gear, --by-boss, --hover, --descend, --walkers, --battle and --benchmark start a
 game at once.
 
 Display options count for this run only, over what the settings file has.
@@ -108,15 +109,21 @@ Display options count for this run only, over what the settings file has.
   --diablo             play Diablo (default: what was played last)
   --class C            play a warrior (default), rogue, sorcerer or, in
                        Hellfire, monk
-  --difficulty D       play on normal (default), nightmare or hell
+  --difficulty D       play on normal (default), nightmare, hell, torment
+                       or inferno
   --hero-level N       debug: start as a hero of level N (1-50)
   --immortal           debug: nothing can take life from the hero, in new
                        and in saved games
+  --gold N             debug: N more gold in the pack when a game starts,
+                       new or saved (as much as fits)
   --autocast SPELL     debug: learn SPELL (e.g. fireball) and keep casting
                        it at the nearest monster in sight
   --peaceful           no monsters (to look around the levels)
   --only-bosses        debug: no monsters but the bosses (unique monsters),
                        to fight them alone
+  --gear               debug: wear some of the best unique items
+  --by-boss            debug: start next to Diablo, or else the level's first
+                       boss
   --hover X,Y          debug: act as if the mouse were over square X,Y
                        (shows what is there: names, life bars)
   --crash HOW          debug: crash at once, to see what is then told:
@@ -126,6 +133,8 @@ Display options count for this run only, over what the settings file has.
   --sound-log          debug: print every sound and music change
   --keep-mouse         debug: remember the mouse position when it leaves the
                        window (for scripted clicks)
+  --no-pointer         debug: don't draw where the gamepad points (for
+                       recordings)
   --pad STEPS          debug: play these steps of a gamepad, e.g.
                        \"1,0:20 a wait:10 lb+x\": the left stick to the right
                        for 20 ticks, A, a pause, LB and X together
@@ -140,7 +149,7 @@ The keys are listed in the game's settings, under CONTROLS.";
 const BATTLEFIELD: Area = Area::Dungeon(13);
 
 /// The options that are about the game itself: any of them skips the menus.
-const GAME_OPTIONS: [&str; 14] = [
+const GAME_OPTIONS: [&str; 16] = [
     "--level",
     "--seed",
     "--at",
@@ -150,6 +159,8 @@ const GAME_OPTIONS: [&str; 14] = [
     "--autocast",
     "--peaceful",
     "--only-bosses",
+    "--gear",
+    "--by-boss",
     "--hover",
     "--descend",
     "--walkers",
@@ -165,7 +176,7 @@ enum Command {
     Help,
 }
 
-/// Parses `WxH` (e.g. `1920x1080`).
+/// Parses `WxH` (for example `1920x1080`).
 fn parse_size(text: &str) -> Result<(u32, u32), String> {
     let (w, h) = text
         .split_once(['x', 'X'])
@@ -221,7 +232,7 @@ fn parse_level(text: &str) -> Result<Area, String> {
         })
 }
 
-/// Parses a spell id from `data/spells.ron` (e.g. `fire_wall`).
+/// Parses a spell id from `data/spells.ron` (for example `fire_wall`).
 fn parse_spell(text: &str) -> Result<Spell, String> {
     let id = text.trim().to_lowercase();
     Spell::ALL
@@ -248,9 +259,9 @@ fn parse_difficulty(text: &str) -> Result<Difficulty, String> {
     let wanted = text.trim();
     let found = Difficulty::ALL.into_iter();
     let mut found = found.filter(|d| d.name().eq_ignore_ascii_case(wanted));
-    found
-        .next()
-        .ok_or_else(|| format!("--difficulty: '{text}' is not normal, nightmare or hell"))
+    found.next().ok_or_else(|| {
+        format!("--difficulty: '{text}' is not normal, nightmare, hell, torment or inferno")
+    })
 }
 
 /// Parses how to crash.
@@ -290,6 +301,8 @@ fn parse_args(args: impl IntoIterator<Item = String>, kept: &Settings) -> Result
     let mut descend = false;
     let mut peaceful = false;
     let mut only_bosses = false;
+    let mut gear = false;
+    let mut by_boss = false;
     let mut crash = None;
     let mut mute = false;
     let mut movies = true;
@@ -297,11 +310,13 @@ fn parse_args(args: impl IntoIterator<Item = String>, kept: &Settings) -> Result
     let mut class = Class::Warrior;
     let mut difficulty = Difficulty::Normal;
     let mut hero_level = 1;
+    let mut gold = 0;
     let mut immortal = false;
     let mut autocast = None;
     let mut hover = None;
     let mut sound_log = false;
     let mut keep_mouse = false;
+    let mut no_pointer = false;
     let mut pad = None;
     let mut window_mode = None;
     let mut vsync = None;
@@ -349,6 +364,8 @@ fn parse_args(args: impl IntoIterator<Item = String>, kept: &Settings) -> Result
             "--overlay" => settings.show_overlay = true,
             "--peaceful" => peaceful = true,
             "--only-bosses" => only_bosses = true,
+            "--gear" => gear = true,
+            "--by-boss" => by_boss = true,
             "--crash" => crash = Some(parse_crash(&value("--crash")?)?),
             "--mute" => mute = true,
             "--no-movies" => movies = false,
@@ -367,10 +384,19 @@ fn parse_args(args: impl IntoIterator<Item = String>, kept: &Settings) -> Result
                     })?;
             }
             "--immortal" => immortal = true,
+            "--gold" => {
+                let text = value("--gold")?;
+                gold = text
+                    .parse::<i32>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| format!("--gold: '{text}' is not an amount of gold"))?;
+            }
             "--autocast" => autocast = Some(parse_spell(&value("--autocast")?)?),
             "--hover" => hover = Some(parse_position(&value("--hover")?)?),
             "--sound-log" => sound_log = true,
             "--keep-mouse" => keep_mouse = true,
+            "--no-pointer" => no_pointer = true,
             "--pad" => pad = Some(Script::parse(&value("--pad")?)?),
             "--benchmark" => {
                 // The number of seconds is optional.
@@ -422,12 +448,15 @@ fn parse_args(args: impl IntoIterator<Item = String>, kept: &Settings) -> Result
         descend,
         peaceful: peaceful || descend,
         only_bosses,
+        gear,
+        by_boss,
         // The benchmark runs silent.
         mute: mute || benchmarking,
         autocast,
         hover,
         sound_log,
         keep_mouse,
+        no_pointer,
         pad,
         launcher: hellfire.is_none(),
         hellfire: hellfire.unwrap_or(kept.hellfire && !benchmarking),
@@ -436,6 +465,7 @@ fn parse_args(args: impl IntoIterator<Item = String>, kept: &Settings) -> Result
         difficulty,
         hero_level,
         immortal,
+        gold,
     })))
 }
 
@@ -567,6 +597,8 @@ mod tests {
         let alone = run(&["--only-bosses"]);
         assert!(alone.only_bosses && !alone.menu && !alone.peaceful);
         assert!(run(&["--immortal"]).menu, "for saved heroes too");
+        let rich = run(&["--gold", "50000"]);
+        assert!(rich.menu && rich.gold == 50_000, "for saved heroes too");
         assert!(!run(&["--benchmark"]).menu);
         let o = run(&["--hellfire"]);
         assert!(o.menu && o.hellfire);
@@ -607,6 +639,7 @@ mod tests {
         assert_eq!(run(&[]).hover, None);
         assert!(run(&["--sound-log"]).sound_log);
         assert!(run(&["--keep-mouse"]).keep_mouse && !run(&[]).keep_mouse);
+        assert!(run(&["--no-pointer"]).no_pointer && !run(&[]).no_pointer);
         assert!(!run(&[]).sound_log);
     }
 

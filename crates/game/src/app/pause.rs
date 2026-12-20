@@ -56,7 +56,8 @@ impl App {
             can_restart: self.party.as_ref().map(|_| self.dead),
             can_save: self.options.saves.is_some()
                 && self.party.is_none()
-                && self.world.can_be_saved(),
+                && self.world.can_be_saved()
+                && !self.not_saved_here(),
             can_load: self.save_file.is_some(),
             music: volume(Channel::Music),
             sound: volume(Channel::Effects),
@@ -68,9 +69,15 @@ impl App {
             monster_life: self.play.monster_life,
             exp_text: self.play.exp_text,
             compare_items: self.play.compare_items,
+            move_windows: self.play.move_windows,
             show_fps: s.show_fps,
             gamma: s.gamma,
             smooth_light: s.smooth_light,
+            light_strength: s.light_strength,
+            glow: s.glow,
+            light_colors: s.light_colors,
+            flicker: s.flicker,
+            dark_corners: s.dark_corners,
             sparks: s.sparks,
             blood: s.blood,
             speed: self.play.speed,
@@ -136,12 +143,12 @@ impl App {
         let mut menu = menu.clone();
         let values = self.menu_values();
         let event = if clicked {
-            menu.click(at, &values, |text| g.fonts.big.width(text))
+            menu.click(at, &values, |size, text| g.fonts.of(size).width(text))
         } else if held {
             menu.drag(at.0, &values)
         } else {
             menu.release();
-            menu.point(at, &values, |text| g.fonts.big.width(text));
+            menu.point(at, &values, |size, text| g.fonts.of(size).width(text));
             GameMenuEvent::Nothing
         };
         self.game_menu = Some(menu);
@@ -214,8 +221,10 @@ impl App {
             Choice::MonsterLife => self.play.monster_life = !self.play.monster_life,
             Choice::ExpText => self.play.exp_text = !self.play.exp_text,
             Choice::CompareItems => self.play.compare_items = !self.play.compare_items,
+            Choice::MoveWindows => self.play.move_windows = !self.play.move_windows,
             Choice::ShowFps => s.show_fps = !s.show_fps,
             Choice::Light => s.smooth_light = !s.smooth_light,
+            Choice::Flicker => s.flicker = !s.flicker,
             Choice::Sparks => s.sparks = !s.sparks,
             Choice::Blood => s.blood = !s.blood,
             Choice::Window => {
@@ -236,19 +245,14 @@ impl App {
             Choice::Zoom => s.step_world_zoom(forward),
             // The menu turns its pages itself, and sliders slide.
             Choice::Options
-            | Choice::GamePage
-            | Choice::SoundPage
-            | Choice::DisplayPage
-            | Choice::Picture
-            | Choice::MoreDisplay
-            | Choice::MoreGame
-            | Choice::MoreSound
-            | Choice::ControlsPage
-            | Choice::Previous
             | Choice::Music
             | Choice::Sound
             | Choice::Voices
             | Choice::Gamma
+            | Choice::LightStrength
+            | Choice::Glow
+            | Choice::LightColors
+            | Choice::DarkCorners
             | Choice::Speed => {}
         }
     }
@@ -270,6 +274,10 @@ impl App {
                 self.reload_palette();
             }
             Choice::Speed => self.play.speed = to,
+            Choice::LightStrength => self.settings.light_strength = to,
+            Choice::Glow => self.settings.glow = to,
+            Choice::LightColors => self.settings.light_colors = to,
+            Choice::DarkCorners => self.settings.dark_corners = to,
             _ => {}
         }
     }

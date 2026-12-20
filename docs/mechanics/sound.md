@@ -168,7 +168,7 @@ every drink that does something.
   less than half of it, so they stay easy to understand. Nothing echoes in
   town or in the menus, and neither does who isn't there: the people of the
   town when the quest log repeats their words, the voices of books and
-  movies, and the music. Turned off under SOUND, MORE, DUNGEON ECHO.
+  movies, and the music. Turned off under SOUND, DUNGEON ECHO.
 * A monster's attack sound plays when its blow lands, its arrow leaves
   or its spell goes off; its special sound with its special attack and
   the Fallen Ones' shout. The original times a few types a little

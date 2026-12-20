@@ -262,12 +262,14 @@ pub fn come_back(hero: &Character, there: &OriginalHero) -> (Character, usize) {
     back.found_uniques = hero.found_uniques;
     back.deepest_level = hero.deepest_level;
     back.kills = hero.kills.clone();
+    back.hardcore = hero.hardcore;
     (back, lost)
 }
 
 /// How hard the original's saved game is.
 pub fn difficulty_of(game: &OriginalGame) -> Difficulty {
-    let difficulty = Difficulty::ALL.get(usize::from(game.difficulty));
+    // The original has only Normal, Nightmare and Hell.
+    let difficulty = Difficulty::ALL[..3].get(usize::from(game.difficulty));
     difficulty.copied().unwrap_or_default()
 }
 

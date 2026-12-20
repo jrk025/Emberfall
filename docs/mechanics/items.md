@@ -301,3 +301,54 @@ is the deepest dungeon level he has visited + 2, at least 6, at most 16.
 body. The rules and chances above are the original ones; the code, the data
 layout and the random number generator are ours, so the same seed gives
 different items than the original game.
+
+## The stash (our own)
+
+Not in the original; DevilutionX has one, and ours works in its own way.
+
+- A chest called "Stash" stands on the town square, between Ogden's tavern
+  and the fountain (square 57, 67; the owner chose the place). Clicking it, the hero walks up,
+  it opens with a chest's sound and shows itself open, and the stash opens
+  on the left with the inventory on the right. With MOVE WINDOWS the stash
+  window has a handle like the other windows.
+  Walking away, closing the inventory, opening the character panel or the
+  quest log, or Esc closes it.
+- It has 10 × 10 cells. The window is made of original pictures, not
+  changed: a slim top of the quest log's stone frame, where "STASH" and the
+  gold are written small, and the inventory panel's framed grid, made taller
+  by repeating its rows of cells. Items are taken and put down with the
+  mouse as in the inventory (an item put on one other item swaps with it);
+  one dropped at the edge is kept inside.
+- Gold is kept as one sum ("GOLD: n" at the top right). Gold put anywhere
+  in the stash adds to it; a click on that line takes out one pile (at most
+  5000).
+- All heroes share it, but normal and hardcore heroes have separate stashes,
+  and so do Diablo and Hellfire (`stash.ron`, `stash-hellfire.ron`,
+  `stash-hardcore.ron`, `stash-hardcore-hellfire.ron` in the saves folder).
+- Its file is written only when the hero's game is saved. A hero who quits
+  without saving (a hardcore hero in the dungeon, say) loses what they put
+  in or took out since, so nothing is ever doubled. A file that can't be
+  read is never written over: the stash just doesn't open.
+- Only when playing alone: with others the game isn't all on one computer.
+
+## Our own unique items (Emberfall)
+
+Eight unique items that the original doesn't have, at the end of the unique
+table in `data/items.ron` (marked `ember: true`). They use the original item
+pictures unchanged and only the original powers. They are never made in the
+usual way: on Torment and Inferno a killed monster sometimes leaves one the
+hero hasn't found yet instead of its usual drop — a unique monster 1 time in
+8 (1 in 5 on Inferno), the others 1 in 300 (1 in 200). Each is found once per
+game, like the other uniques. They can't be kept in the original's save files.
+
+| Name | Base | Powers |
+|---|---|---|
+| Emberheart | ring | +10 all attributes, +40 life, +20% all resistances |
+| Ashen Crown | helm | +25 magic, +60 mana, +1 spell levels, +2 light radius |
+| Vigil of Tristram | full plate | +150% armor, +60 life, +30% all resistances, indestructible |
+| Gravewarden's Blade | great sword | +40 to hit, +250% damage, +20 strength, +40 life |
+| Hearthfire Bow | long bow | +40 to hit, +200% damage, +25 dexterity, +40% fire resistance |
+| Staff of the Last Light | war staff | +2 spell levels, +30 magic, +80 mana, +3 light radius |
+| Cinderguard | buckler | +200% armor, +60% fire resistance, +15 vitality, indestructible |
+| Soulstone Shard | amulet | +15 all attributes, +50 life, +50 mana, +40% magic resistance |
+

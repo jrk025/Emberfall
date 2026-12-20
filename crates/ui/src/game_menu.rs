@@ -1,5 +1,5 @@
-//! The menu over the game (Esc) and the settings, in the big gold font (see
-//! `docs/mechanics/ui.md`).
+//! The menu over the game (Esc), in the big gold font, and the settings: a
+//! see-through box with tabs, like the stores (see `docs/mechanics/ui.md`).
 //!
 //! [`GameMenu`] tracks the open page and the marked line. It keeps no
 //! settings: the current ones come in as [`Values`], and changes go out as
@@ -9,44 +9,57 @@ use d1_assets::Assets;
 use d1_render::{Gpu, Shade, SpriteBatch, SpriteHandle, SpriteRenderer};
 
 use crate::motion::Fade;
-use crate::{Font, Fonts, Rect, TextColor, load_pictures};
+use crate::text_box::BoxArt;
+use crate::{Font, FontSize, Fonts, TextColor, load_pictures};
 
-/// The height of a line, and where the first one starts (on the original's
-/// 640×480 view).
+/// The menu over the game: the height of a line, and where the first one
+/// starts (on the original's 640×480 view).
 const LINE: f32 = 45.0;
 const TEXT_TOP: f32 = 110.0;
 /// A line can be clicked from here on.
 const CLICK_TOP: f32 = 117.0;
 /// The middle of the view.
 const CENTER: f32 = 320.0;
-/// A line with a slider is this wide, its name included.
-const SLIDER_LINE: f32 = 490.0;
-/// The slider's bar: its left edge and how far it lies below the line's
-/// top.
-const BAR: [f32; 2] = [261.0, 9.0];
-/// The part of the bar that fills up: left, below the line's top, width,
-/// height.
-const FILL: Rect = Rect(263.0, 10.0, 283.0, 29.0);
-const FILL_COLOR: [u8; 4] = [104, 82, 44, 255];
-/// The knob's middle moves between these distances from the fill's left
-/// edge.
-const KNOB: (f32, f32) = (13.0, 269.0);
-const KNOB_WIDTH: f32 = 27.0;
-const KNOB_TOP: f32 = 11.0;
 /// The pentagrams beside the marked line.
 const MARKER_TOP: f32 = 4.0;
 const MARKER_LEFT: f32 = 54.0;
 const MARKER_RIGHT: f32 = 4.0;
 /// The logo's lower edge.
 const LOGO_BOTTOM: f32 = 103.0;
-/// How much the game behind the menu is darkened.
+/// How much the game behind the menu and the settings is darkened.
 const DIM: [u8; 4] = [0, 0, 0, 110];
-/// The list of keys, in the small font: its top, the height of a line, and
-/// where the keys and what they do begin.
-const KEYS_TOP: f32 = 116.0;
-const KEY_LINE: f32 = 14.5;
-const KEY_LEFT: f32 = 110.0;
-const KEY_TEXT: f32 = 236.0;
+
+/// The settings, in the wide text box. The tabs: their top, the room they
+/// spread over, and the line under the open one.
+const TABS_TOP: f32 = 40.0;
+const TABS_LEFT: f32 = 60.0;
+const TABS_RIGHT: f32 = 580.0;
+const TAB_LINE: f32 = 61.0;
+/// The lines across the box, above and below the settings.
+const TOP_DIVIDER: f32 = 70.0;
+const BOTTOM_DIVIDER: f32 = 244.0;
+/// The settings: the first one's top, and the height of each.
+const ROWS_TOP: f32 = 80.0;
+const ROW: f32 = 20.0;
+/// Where a setting's name starts and its value ends. A slider runs from
+/// `SLIDER_LEFT` to the value's end.
+const NAME_LEFT: f32 = 120.0;
+const VALUE_RIGHT: f32 = 520.0;
+const SLIDER_LEFT: f32 = 370.0;
+/// The line about the marked setting, and the way back.
+const ABOUT_TOP: f32 = 256.0;
+const BACK_TOP: f32 = 284.0;
+const BACK: &str = "BACK";
+/// Said under the settings while the tabs are marked.
+const TABS_ABOUT: &str = "LEFT AND RIGHT TURN THE PAGES";
+/// The slider's colors: the bar, the filled part and the knob.
+const TRACK: [u8; 4] = [90, 80, 64, 255];
+const FILLED: [u8; 4] = [196, 160, 90, 255];
+const KNOB: [u8; 4] = [230, 200, 140, 255];
+/// The list of keys, in the small font: the height of a line, and where the
+/// keys and what they do begin.
+const KEY_LINE: f32 = 13.0;
+const KEY_TEXT: f32 = 250.0;
 
 /// How long the menu, and a page, takes to fade in or out.
 const OPENING: f32 = 0.18;
@@ -60,7 +73,7 @@ const KEYS: [(&str, &str); 12] = [
     ("ALT", "HOLD: NAMES OF ITEMS ON THE GROUND"),
     ("ENTER", "CHAT"),
     ("1 - 8", "DRINK FROM THE BELT"),
-    ("I C B Q", "INVENTORY, CHARACTER, SPELLS, QUESTS"),
+    ("I C B Q H", "INVENTORY, CHAR, SPELLS, QUESTS, STATS"),
     ("S", "CHOOSE A SPELL"),
     ("TAB", "MAP"),
     ("SHIFT+CLICK", "ATTACK WITHOUT WALKING"),
@@ -70,35 +83,67 @@ const KEYS: [(&str, &str); 12] = [
     ("ALT+ENTER", "WINDOW OR FULLSCREEN"),
 ];
 
+/// A tab of the settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Game,
+    Display,
+    Graphics,
+    Sound,
+    Keys,
+}
+
+impl Tab {
+    const ALL: [Tab; 5] = [
+        Tab::Game,
+        Tab::Display,
+        Tab::Graphics,
+        Tab::Sound,
+        Tab::Keys,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Tab::Game => "GAME",
+            Tab::Display => "DISPLAY",
+            Tab::Graphics => "GRAPHICS",
+            Tab::Sound => "SOUND",
+            Tab::Keys => "KEYS",
+        }
+    }
+
+    /// The tab to the right (or left), going round.
+    fn next(self, right: bool) -> Tab {
+        let i = Tab::ALL.iter().position(|&t| t == self).unwrap_or(0);
+        let by = if right { 1 } else { Tab::ALL.len() - 1 };
+        Tab::ALL[(i + by) % Tab::ALL.len()]
+    }
+}
+
 /// A page of the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     /// The menu over the game.
     Menu,
-    Settings,
-    Game,
-    Sound,
-    Display,
-    Picture,
-    MoreDisplay,
-    MoreGame,
-    MoreSound,
-    Controls,
+    Settings(Tab),
 }
 
-impl Page {
-    /// The page Esc goes back to, and its line that leads here.
-    fn previous(self) -> (Page, usize) {
-        match self {
-            Page::Menu | Page::Settings => (Page::Menu, 1),
-            Page::Game => (Page::Settings, 0),
-            Page::Sound => (Page::Settings, 1),
-            Page::Display => (Page::Settings, 2),
-            Page::Controls => (Page::Settings, 3),
-            Page::Picture => (Page::Display, 2),
-            Page::MoreDisplay => (Page::Display, 3),
-            Page::MoreGame => (Page::Game, 3),
-            Page::MoreSound => (Page::Sound, 3),
+/// What the marked line is on a settings page. Its lines are numbered from
+/// the tabs (0) over the settings to the way back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    Tabs,
+    Row(usize),
+    Back,
+}
+
+impl Spot {
+    /// What line `line` is with `rows` settings on the page.
+    fn of(line: usize, rows: usize) -> Spot {
+        match line {
+            0 => Spot::Tabs,
+            line if line > rows => Spot::Back,
+            line => Spot::Row(line - 1),
         }
     }
 }
@@ -114,15 +159,6 @@ pub enum Choice {
     /// The dead hero begins again in town (with others in the game).
     Restart,
     Quit,
-    GamePage,
-    SoundPage,
-    DisplayPage,
-    Picture,
-    MoreDisplay,
-    MoreGame,
-    MoreSound,
-    ControlsPage,
-    Previous,
     Music,
     Sound,
     Voices,
@@ -133,9 +169,15 @@ pub enum Choice {
     MonsterLife,
     ExpText,
     CompareItems,
+    MoveWindows,
     ShowFps,
     Gamma,
     Light,
+    LightStrength,
+    Glow,
+    LightColors,
+    Flicker,
+    DarkCorners,
     Sparks,
     Blood,
     Speed,
@@ -177,12 +219,25 @@ pub struct Values {
     pub exp_text: bool,
     /// Items in the inventory are compared with what the hero wears.
     pub compare_items: bool,
+    /// The side panels have a handle to drag them around the screen.
+    pub move_windows: bool,
     /// The frames per second are shown.
     pub show_fps: bool,
     /// Brightness from 0 (the original colors) to 1.
     pub gamma: f32,
     /// Light is smooth and walls throw shadows, unlike in the original.
     pub smooth_light: bool,
+    /// How that light looks, each from 0 to 1 (0.5 as made): how bright,
+    /// how much glow, how deep the colors, how dark the corners.
+    pub light_strength: f32,
+    #[allow(missing_docs)]
+    pub glow: f32,
+    #[allow(missing_docs)]
+    pub light_colors: f32,
+    #[allow(missing_docs)]
+    pub dark_corners: f32,
+    /// Fires and lava flicker in that light.
+    pub flicker: bool,
     /// Sparks and smoke rise from fires, and dust floats in the light.
     pub sparks: bool,
     /// Dying monsters leave blood on floors and walls.
@@ -208,12 +263,15 @@ pub struct Values {
 #[derive(Debug, Clone, PartialEq)]
 struct Line {
     choice: Choice,
+    /// What it is called.
     text: String,
+    /// The setting now, in words, if it has several possibilities.
+    value: Option<String>,
     /// Where the slider's knob is, 0 to 1.
     slider: Option<f32>,
-    /// It is one of several possibilities, or on or off.
-    several: bool,
     enabled: bool,
+    /// A short line about the setting, shown under the settings.
+    about: &'static str,
 }
 
 /// A key that does something in the menu.
@@ -256,9 +314,11 @@ pub struct GameMenu {
     dragging: Option<Choice>,
     /// Where the mouse was last: only when it moves does it mark lines.
     mouse: Option<(f32, f32)>,
-    /// How much of the menu can be seen, and of its page.
+    /// How much of the menu can be seen, of its page, and of the settings
+    /// box (which stays while the tabs change).
     opened: Fade,
     turned: Fade,
+    boxed: Fade,
     /// The page before this one and its marked line, until it has faded.
     leaving: Option<(Page, usize)>,
 }
@@ -281,10 +341,14 @@ impl GameMenu {
 
     /// Only the settings, for the main menu.
     pub fn options() -> GameMenu {
-        GameMenu::open(Page::Settings)
+        GameMenu::open(Page::Settings(Tab::Game))
     }
 
     fn open(page: Page) -> GameMenu {
+        let boxed = match page {
+            Page::Menu => Fade::default(),
+            Page::Settings(_) => Fade::full(),
+        };
         GameMenu {
             page,
             line: 0,
@@ -293,6 +357,7 @@ impl GameMenu {
             mouse: None,
             opened: Fade::default(),
             turned: Fade::full(),
+            boxed,
             leaving: None,
         }
     }
@@ -302,6 +367,11 @@ impl GameMenu {
     pub fn animate(&mut self, seconds: f32, open: bool) {
         let whole = if open { OPENING } else { CLOSING };
         self.opened.step(open, whole, seconds);
+        // The box is there while settings are shown and come next.
+        let shown = self.leaving.map_or(self.page, |(page, _)| page);
+        let boxed = matches!((shown, self.page), (Page::Settings(_), Page::Settings(_)));
+        let whole = if boxed { PAGE_IN } else { PAGE_OUT };
+        self.boxed.step(boxed, whole, seconds);
         if self.leaving.is_some() {
             self.turned.step(false, PAGE_OUT, seconds);
             if self.turned.shown() == 0.0 {
@@ -322,155 +392,254 @@ impl GameMenu {
         GameMenu::lines_of(self.page, values)
     }
 
+    /// The lines of the menu over the game, or the settings of a tab.
     fn lines_of(page: Page, values: &Values) -> Vec<Line> {
         use Choice::*;
         let text = |choice, text: &str| Line {
             choice,
             text: text.to_string(),
+            value: None,
             slider: None,
-            several: false,
             enabled: true,
+            about: "",
         };
-        let says = |choice, name: &str, value: &str| Line {
-            several: true,
-            ..text(choice, &format!("{name}: {value}"))
-        };
-        let switch = |choice, name, on| says(choice, name, if on { "ON" } else { "OFF" });
-        let slider = |choice, name: &str, at: f32| Line {
-            slider: Some(at.clamp(0.0, 1.0)),
+        let says = |choice, name: &str, value: &str, about| Line {
+            value: Some(value.to_string()),
+            about,
             ..text(choice, name)
         };
-        let volume = |choice, name: &str, at: Option<f32>| match at {
-            Some(at) => slider(choice, name, at),
+        let switch =
+            |choice, name, on, about| says(choice, name, if on { "ON" } else { "OFF" }, about);
+        let slider = |choice, name: &str, at: f32, about| Line {
+            slider: Some(at.clamp(0.0, 1.0)),
+            about,
+            ..text(choice, name)
+        };
+        let volume = |choice, name: &str, at: Option<f32>, about| match at {
+            Some(at) => slider(choice, name, at, about),
             None => Line {
                 enabled: false,
-                ..text(choice, &format!("NO {name}"))
+                ..says(choice, name, "NO SOUND", "")
             },
         };
-        let previous = text(Previous, "PREVIOUS MENU");
-        match page {
-            Page::Menu => {
-                let maybe = |choice, name: &str, enabled| Line {
-                    enabled,
-                    ..text(choice, name)
-                };
-                if let Some(can_restart) = values.can_restart {
-                    return vec![
-                        maybe(Restart, "RESTART IN TOWN", can_restart),
-                        text(Options, "SETTINGS"),
-                        text(NewGame, "NEW GAME"),
-                        text(Quit, "QUIT GAME"),
-                    ];
-                }
-                vec![
-                    maybe(SaveGame, "SAVE GAME", values.can_save),
+        let Page::Settings(tab) = page else {
+            let maybe = |choice, name: &str, enabled| Line {
+                enabled,
+                ..text(choice, name)
+            };
+            if let Some(can_restart) = values.can_restart {
+                return vec![
+                    maybe(Restart, "RESTART IN TOWN", can_restart),
                     text(Options, "SETTINGS"),
                     text(NewGame, "NEW GAME"),
-                    maybe(LoadGame, "LOAD GAME", values.can_load),
                     text(Quit, "QUIT GAME"),
-                ]
+                ];
             }
-            Page::Settings => vec![
-                text(GamePage, "GAME"),
-                text(SoundPage, "SOUND"),
-                text(DisplayPage, "DISPLAY"),
-                text(ControlsPage, "CONTROLS"),
-                previous,
+            return vec![
+                maybe(SaveGame, "SAVE GAME", values.can_save),
+                text(Options, "SETTINGS"),
+                text(NewGame, "NEW GAME"),
+                maybe(LoadGame, "LOAD GAME", values.can_load),
+                text(Quit, "QUIT GAME"),
+            ];
+        };
+        let v = values;
+        match tab {
+            Tab::Game => vec![
+                slider(
+                    Speed,
+                    "SPEED",
+                    v.speed,
+                    "LEFT IS THE ORIGINAL SPEED, RIGHT IS 2.5 TIMES AS FAST",
+                ),
+                switch(
+                    MonsterLife,
+                    "MONSTER LIFE",
+                    v.monster_life,
+                    "BARS SHOW HOW MUCH LIFE THE MONSTERS HAVE LEFT",
+                ),
+                switch(
+                    ExpText,
+                    "XP TEXT",
+                    v.exp_text,
+                    "THE XP OF A KILL RISES FROM THE MONSTER",
+                ),
+                switch(
+                    CompareItems,
+                    "COMPARE ITEMS",
+                    v.compare_items,
+                    "ITEMS ARE COMPARED WITH WHAT THE HERO WEARS",
+                ),
+                switch(
+                    Animations,
+                    "ANIMATIONS",
+                    v.animations,
+                    "PANELS SLIDE AND MENUS FADE",
+                ),
+                switch(
+                    MoveWindows,
+                    "MOVE WINDOWS",
+                    v.move_windows,
+                    "THE PANELS GET A HANDLE TO DRAG THEM ANYWHERE",
+                ),
+                switch(
+                    LoadingScreens,
+                    "LOADING SCREENS",
+                    v.loading_screens,
+                    "A PICTURE IS SHOWN WHILE A GAME OR AN AREA LOADS",
+                ),
             ],
-            Page::Game => vec![
-                slider(Speed, "SPEED", values.speed),
-                switch(MonsterLife, "MONSTER LIFE", values.monster_life),
-                switch(Animations, "ANIMATIONS", values.animations),
-                text(MoreGame, "MORE"),
-                previous,
+            Tab::Display => vec![
+                says(
+                    Window,
+                    "SCREEN",
+                    &v.window,
+                    "WINDOW OR FULLSCREEN (ALT+ENTER)",
+                ),
+                says(
+                    View,
+                    "VIEW",
+                    &v.view,
+                    "WIDE SHOWS MORE OF THE WORLD, 4:3 IS THE ORIGINAL (V)",
+                ),
+                says(Zoom, "ZOOM", &v.zoom, "HOW BIG THE WORLD IS DRAWN"),
+                says(
+                    UiSize,
+                    "PANELS",
+                    &v.ui_size,
+                    "HOW BIG THE PANELS AND THEIR TEXT ARE",
+                ),
+                slider(Gamma, "GAMMA", v.gamma, "MAKES THE WHOLE GAME BRIGHTER"),
+                switch(
+                    Vsync,
+                    "VSYNC",
+                    v.vsync,
+                    "WAITS FOR THE SCREEN, SO PICTURES DON'T TEAR",
+                ),
+                says(
+                    FpsLimit,
+                    "FPS LIMIT",
+                    &v.fps_limit,
+                    "THE MOST PICTURES DRAWN IN A SECOND",
+                ),
+                switch(
+                    ShowFps,
+                    "SHOW FPS",
+                    v.show_fps,
+                    "FRAMES PER SECOND IN THE TOP RIGHT CORNER (F)",
+                ),
             ],
-            Page::MoreGame => vec![
-                switch(ExpText, "XP TEXT", values.exp_text),
-                switch(CompareItems, "COMPARE ITEMS", values.compare_items),
-                switch(LoadingScreens, "LOADING SCREENS", values.loading_screens),
-                switch(ShowFps, "SHOW FPS", values.show_fps),
-                previous,
-            ],
-            Page::Sound => vec![
-                volume(Music, "MUSIC", values.music),
-                volume(Sound, "EFFECTS", values.sound),
-                volume(Voices, "VOICES", values.voices),
-                text(MoreSound, "MORE"),
-                previous,
-            ],
-            Page::MoreSound => vec![
-                switch(Footsteps, "FOOTSTEPS", values.footsteps),
-                switch(Echo, "DUNGEON ECHO", values.echo),
-                previous,
-            ],
-            Page::Controls => vec![previous],
-            Page::Display => vec![
-                says(Window, "SCREEN", &values.window),
-                says(View, "VIEW", &values.view),
-                text(Picture, "LIGHT"),
-                text(MoreDisplay, "MORE"),
-                previous,
-            ],
-            Page::Picture => {
-                let light = if values.smooth_light {
-                    "NEW"
-                } else {
-                    "ORIGINAL"
+            Tab::Graphics => {
+                let light = if v.smooth_light { "NEW" } else { "ORIGINAL" };
+                // These only change our own light.
+                let new = |line: Line| Line {
+                    enabled: v.smooth_light,
+                    ..line
                 };
                 vec![
-                    slider(Gamma, "GAMMA", values.gamma),
-                    says(Light, "LIGHT", light),
-                    switch(Sparks, "SPARKS AND SMOKE", values.sparks),
-                    switch(Blood, "BLOOD", values.blood),
-                    previous,
+                    says(
+                        Light,
+                        "LIGHT",
+                        light,
+                        "NEW: SMOOTH LIGHT AND SHADOWS. ORIGINAL: AS IN 1996",
+                    ),
+                    new(slider(
+                        LightStrength,
+                        "LIGHT STRENGTH",
+                        v.light_strength,
+                        "HOW BRIGHT TORCHES, SPELLS AND THE HERO'S LIGHT ARE",
+                    )),
+                    new(slider(
+                        Glow,
+                        "GLOW",
+                        v.glow,
+                        "HOW MUCH FIRE, LAVA AND MAGIC GLOW",
+                    )),
+                    new(slider(
+                        LightColors,
+                        "COLORS",
+                        v.light_colors,
+                        "LEFT: WHITE LIGHT. RIGHT: DEEP ORANGE FIRE AND COLORED MAGIC",
+                    )),
+                    new(switch(
+                        Flicker,
+                        "FLICKER",
+                        v.flicker,
+                        "THE LIGHT OF FIRES AND LAVA FLICKERS",
+                    )),
+                    new(slider(
+                        DarkCorners,
+                        "DARK CORNERS",
+                        v.dark_corners,
+                        "THE CORNERS OF THE SCREEN ARE DARKER",
+                    )),
+                    switch(
+                        Sparks,
+                        "SPARKS AND SMOKE",
+                        v.sparks,
+                        "SPARKS RISE FROM FIRES, DUST FLOATS IN THE LIGHT",
+                    ),
+                    switch(
+                        Blood,
+                        "BLOOD",
+                        v.blood,
+                        "DYING MONSTERS LEAVE BLOOD ON FLOORS AND WALLS",
+                    ),
                 ]
             }
-            Page::MoreDisplay => vec![
-                switch(Vsync, "VSYNC", values.vsync),
-                says(FpsLimit, "FPS LIMIT", &values.fps_limit),
-                says(UiSize, "PANELS", &values.ui_size),
-                says(Zoom, "ZOOM", &values.zoom),
-                previous,
+            Tab::Sound => vec![
+                volume(Music, "MUSIC", v.music, "HOW LOUD THE MUSIC IS"),
+                volume(Sound, "EFFECTS", v.sound, "HOW LOUD THE SOUND EFFECTS ARE"),
+                volume(Voices, "VOICES", v.voices, "HOW LOUD THE VOICES ARE"),
+                switch(
+                    Footsteps,
+                    "FOOTSTEPS",
+                    v.footsteps,
+                    "THE HERO'S STEPS CAN BE HEARD",
+                ),
+                switch(Echo, "DUNGEON ECHO", v.echo, "SOUNDS ECHO IN THE DUNGEON"),
             ],
+            Tab::Keys => Vec::new(),
         }
     }
 
     /// A key went down.
     pub fn key(&mut self, key: GameMenuKey, values: &Values) -> GameMenuEvent {
+        use GameMenuKey::*;
         self.dragging = None;
         let lines = self.lines(values);
-        match key {
-            GameMenuKey::Up => self.step(&lines, lines.len() - 1),
-            GameMenuKey::Down => self.step(&lines, 1),
-            GameMenuKey::Escape => self.back(),
-            GameMenuKey::Enter => self.choose(&lines[self.line]),
-            GameMenuKey::Left | GameMenuKey::Right => {
-                let line = &lines[self.line];
-                let Some(at) = line.slider else {
-                    return match (line.several, key) {
-                        (false, _) => GameMenuEvent::Nothing,
-                        (true, GameMenuKey::Left) => GameMenuEvent::ChosenBefore(line.choice),
-                        (true, _) => GameMenuEvent::Chosen(line.choice),
-                    };
-                };
-                let one = 1.0 / steps(line.choice);
-                let by = if key == GameMenuKey::Left { -one } else { one };
-                let to = on_step(line.choice, at + by);
-                if to == at {
-                    GameMenuEvent::Nothing
-                } else {
-                    GameMenuEvent::Slid(line.choice, to)
-                }
-            }
+        let Page::Settings(tab) = self.page else {
+            let count = lines.len();
+            return match key {
+                Up => self.step(count, count - 1, |i| lines[i].enabled),
+                Down => self.step(count, 1, |i| lines[i].enabled),
+                Escape => self.back(),
+                Enter => self.choose(&lines[self.line]),
+                Left | Right => GameMenuEvent::Nothing,
+            };
+        };
+        let count = lines.len() + 2;
+        let enabled = |i| match Spot::of(i, lines.len()) {
+            Spot::Row(row) => lines[row].enabled,
+            Spot::Tabs | Spot::Back => true,
+        };
+        match (key, Spot::of(self.line, lines.len())) {
+            (Up, _) => self.step(count, count - 1, enabled),
+            (Down, _) | (Enter, Spot::Tabs) => self.step(count, 1, enabled),
+            (Escape, _) | (Enter, Spot::Back) => self.back(),
+            (Enter, Spot::Row(row)) => self.choose(&lines[row]),
+            (Left | Right, Spot::Tabs) => self.turn_to(Page::Settings(tab.next(key == Right)), 0),
+            (Left | Right, Spot::Row(row)) => change(&lines[row], key == Left),
+            (Left | Right, Spot::Back) => GameMenuEvent::Nothing,
         }
     }
 
-    /// Moves the mark down `by` lines, and on past lines that can't be
-    /// chosen.
-    fn step(&mut self, lines: &[Line], by: usize) -> GameMenuEvent {
-        for _ in 0..lines.len() {
-            self.line = (self.line + by) % lines.len();
-            if lines[self.line].enabled {
+    /// Moves the mark down `by` of `count` lines, and on past lines that
+    /// can't be chosen.
+    fn step(&mut self, count: usize, by: usize, enabled: impl Fn(usize) -> bool) -> GameMenuEvent {
+        for _ in 0..count {
+            self.line = (self.line + by) % count;
+            if enabled(self.line) {
                 break;
             }
         }
@@ -486,16 +655,7 @@ impl GameMenu {
             return GameMenuEvent::Slid(line.choice, if at > 0.0 { 0.0 } else { 1.0 });
         }
         match line.choice {
-            Choice::Options => self.turn_to(Page::Settings, 0),
-            Choice::GamePage => self.turn_to(Page::Game, 0),
-            Choice::SoundPage => self.turn_to(Page::Sound, 0),
-            Choice::DisplayPage => self.turn_to(Page::Display, 0),
-            Choice::Picture => self.turn_to(Page::Picture, 0),
-            Choice::MoreDisplay => self.turn_to(Page::MoreDisplay, 0),
-            Choice::MoreGame => self.turn_to(Page::MoreGame, 0),
-            Choice::MoreSound => self.turn_to(Page::MoreSound, 0),
-            Choice::ControlsPage => self.turn_to(Page::Controls, 0),
-            Choice::Previous => self.back(),
+            Choice::Options => self.turn_to(Page::Settings(Tab::Game), 0),
             choice => GameMenuEvent::Chosen(choice),
         }
     }
@@ -507,64 +667,93 @@ impl GameMenu {
         GameMenuEvent::Moved
     }
 
+    /// Back to the menu over the game, with "settings" marked; from where
+    /// the menu was opened it closes.
     fn back(&mut self) -> GameMenuEvent {
-        if self.page == self.first {
-            GameMenuEvent::Closed
-        } else {
-            let (page, line) = self.page.previous();
-            self.turn_to(page, line)
+        match (self.page, self.first) {
+            (Page::Settings(_), Page::Menu) => self.turn_to(Page::Menu, 1),
+            _ => GameMenuEvent::Closed,
         }
     }
 
-    /// The line at `at`, if it can be chosen.
+    /// The line at `at`, if it can be chosen. `width` measures text.
     fn line_at(
         &self,
         at: (f32, f32),
         lines: &[Line],
-        width: impl Fn(&str) -> f32,
+        width: &impl Fn(FontSize, &str) -> f32,
     ) -> Option<usize> {
-        let row = ((at.1 - CLICK_TOP) / LINE).floor() as i32;
-        let index = usize::try_from(row - first_row(self.page) as i32).ok()?;
-        let line = lines.get(index)?;
-        let half = line_width(line, width) / 2.0;
-        (line.enabled && (at.0 - CENTER).abs() <= half).then_some(index)
+        if self.page == Page::Menu {
+            let row = ((at.1 - CLICK_TOP) / LINE).floor();
+            let index = usize::try_from(row as i32).ok()?;
+            let line = lines.get(index)?;
+            let half = width(FontSize::Big, &line.text) / 2.0;
+            return (line.enabled && (at.0 - CENTER).abs() <= half).then_some(index);
+        }
+        if tab_at(at, width).is_some() {
+            return Some(0);
+        }
+        let back = width(FontSize::Medium, BACK) / 2.0 + 10.0;
+        let on_back = (BACK_TOP - 4.0..BACK_TOP + ROW + 2.0).contains(&at.1);
+        if on_back && (at.0 - CENTER).abs() <= back {
+            return Some(lines.len() + 1);
+        }
+        if !(NAME_LEFT - 24.0..=VALUE_RIGHT + 24.0).contains(&at.0) {
+            return None;
+        }
+        let row = usize::try_from(((at.1 - ROWS_TOP + 2.0) / ROW).floor() as i32).ok()?;
+        lines.get(row).filter(|l| l.enabled).map(|_| row + 1)
     }
 
     /// The mouse is at `at` (on the 640×480 view), without a button held. It
-    /// marks the line it has moved to.
-    pub fn point(&mut self, at: (f32, f32), values: &Values, width: impl Fn(&str) -> f32) {
+    /// marks the line it has moved to. `width` measures text in a font.
+    pub fn point(
+        &mut self,
+        at: (f32, f32),
+        values: &Values,
+        width: impl Fn(FontSize, &str) -> f32,
+    ) {
         if self.mouse == Some(at) {
             return;
         }
         let moved = self.mouse.replace(at).is_some();
         let lines = self.lines(values);
-        if let Some(line) = self.line_at(at, &lines, width).filter(|_| moved) {
+        if let Some(line) = self.line_at(at, &lines, &width).filter(|_| moved) {
             self.line = line;
         }
     }
 
     /// The left button went down at `at` (on the 640×480 view). `width`
-    /// measures text in the menu's font.
+    /// measures text in a font.
     pub fn click(
         &mut self,
         at: (f32, f32),
         values: &Values,
-        width: impl Fn(&str) -> f32,
+        width: impl Fn(FontSize, &str) -> f32,
     ) -> GameMenuEvent {
         let lines = self.lines(values);
-        let Some(index) = self.line_at(at, &lines, width) else {
+        let Some(index) = self.line_at(at, &lines, &width) else {
             return GameMenuEvent::Nothing;
         };
         self.line = index;
-        let line = &lines[index];
-        if line.slider.is_none() {
-            return self.choose(line);
+        let Page::Settings(tab) = self.page else {
+            return self.choose(&lines[index]);
+        };
+        match Spot::of(index, lines.len()) {
+            Spot::Tabs => match tab_at(at, &width) {
+                Some(other) if other != tab => self.turn_to(Page::Settings(other), 0),
+                _ => GameMenuEvent::Moved,
+            },
+            Spot::Back => self.back(),
+            Spot::Row(row) if lines[row].slider.is_some() => {
+                if (SLIDER_LEFT - 6.0..=VALUE_RIGHT + 6.0).contains(&at.0) {
+                    self.dragging = Some(lines[row].choice);
+                    return self.drag(at.0, values);
+                }
+                GameMenuEvent::Moved
+            }
+            Spot::Row(row) => self.choose(&lines[row]),
         }
-        if (FILL.0..FILL.0 + FILL.2).contains(&at.0) {
-            self.dragging = Some(line.choice);
-            return self.drag(at.0, values);
-        }
-        GameMenuEvent::Moved
     }
 
     /// The mouse, with its button still held, is at `x`: a held slider
@@ -573,9 +762,10 @@ impl GameMenu {
         let Some(choice) = self.dragging else {
             return GameMenuEvent::Nothing;
         };
-        let to = on_step(choice, (x - FILL.0 - KNOB.0) / (KNOB.1 - KNOB.0));
-        let now = self.lines(values)[self.line].slider;
-        if now == Some(to) {
+        let to = on_step(choice, (x - SLIDER_LEFT) / (VALUE_RIGHT - SLIDER_LEFT));
+        let lines = self.lines(values);
+        let now = lines.iter().find(|l| l.choice == choice);
+        if now.and_then(|l| l.slider) == Some(to) {
             GameMenuEvent::Nothing
         } else {
             GameMenuEvent::Slid(choice, to)
@@ -592,47 +782,165 @@ impl GameMenu {
     pub fn draw(
         &self,
         batch: &mut SpriteBatch,
-        (fonts, art): (&Fonts, &GameMenuArt),
+        (fonts, art, boxes): (&Fonts, &GameMenuArt, &BoxArt),
         view: [f32; 2],
         values: &Values,
         turn: usize,
     ) {
         let began = batch.len();
         batch.rect([-4000.0; 2], [9000.0; 2], DIM);
-        let logo = art.logo.size();
-        let logo_at = [CENTER - (logo.0 / 2) as f32, LOGO_BOTTOM - logo.1 as f32];
-        batch.sprite(art.logo, logo_at, Shade::PLAIN);
+        let (page, marked) = self.leaving.unwrap_or((self.page, self.line));
+        let tab = match (self.page, page) {
+            (Page::Settings(tab), _) | (_, Page::Settings(tab)) => Some(tab),
+            _ => None,
+        };
+        if let Some(tab) = tab {
+            let box_began = batch.len();
+            self.draw_box(batch, (fonts, boxes), tab, values, turn);
+            batch.fade_since(box_began, self.boxed.shown());
+        }
 
         let page_began = batch.len();
-        let (page, marked) = self.leaving.unwrap_or((self.page, self.line));
-        if page == Page::Controls {
-            draw_keys(batch, &fonts.small);
-        }
-        for (i, line) in GameMenu::lines_of(page, values).iter().enumerate() {
-            let top = TEXT_TOP + (first_row(page) + i) as f32 * LINE;
-            draw_line(batch, (&fonts.big, art), line, top, (i == marked, turn));
+        match page {
+            Page::Menu => {
+                let logo = art.logo.size();
+                let logo_at = [CENTER - (logo.0 / 2) as f32, LOGO_BOTTOM - logo.1 as f32];
+                batch.sprite(art.logo, logo_at, Shade::PLAIN);
+                for (i, line) in GameMenu::lines_of(page, values).iter().enumerate() {
+                    let top = TEXT_TOP + i as f32 * LINE;
+                    draw_line(batch, (&fonts.big, art), line, top, (i == marked, turn));
+                }
+            }
+            Page::Settings(Tab::Keys) => draw_keys(batch, &fonts.small),
+            Page::Settings(_) => {
+                for (i, line) in GameMenu::lines_of(page, values).iter().enumerate() {
+                    let top = ROWS_TOP + i as f32 * ROW;
+                    let marked = (i + 1 == marked, turn);
+                    draw_row(batch, (&fonts.medium, boxes), line, top, marked);
+                }
+            }
         }
         batch.fade_since(page_began, self.turned.shown());
         batch.move_since(began, view);
         batch.fade_since(began, self.opened.shown());
     }
+
+    /// Draws what stays while the tabs change: the box, the tabs with `tab`
+    /// open, the line about the marked setting and the way back.
+    fn draw_box(
+        &self,
+        batch: &mut SpriteBatch,
+        (fonts, boxes): (&Fonts, &BoxArt),
+        tab: Tab,
+        values: &Values,
+        turn: usize,
+    ) {
+        boxes.draw_box(batch, [0.0; 2], true);
+        boxes.draw_divider(batch, [0.0; 2], true, TOP_DIVIDER);
+        boxes.draw_divider(batch, [0.0; 2], true, BOTTOM_DIVIDER);
+        let font = &fonts.medium;
+        let lines = GameMenu::lines_of(Page::Settings(tab), values);
+        // Nothing is marked while the box fades away.
+        let spot = matches!(self.page, Page::Settings(_)).then(|| Spot::of(self.line, lines.len()));
+        let marker = |batch: &mut SpriteBatch, x: f32, top: f32| {
+            boxes.draw_marker(batch, [x, top + MARKER_TOP], turn as u64);
+        };
+        for (each, left, width) in tab_places(|text| font.width(text)) {
+            let open = each == tab;
+            let color = if open {
+                TextColor::Gold
+            } else {
+                TextColor::Grey
+            };
+            font.draw(batch, each.name(), [left, TABS_TOP], color);
+            if open {
+                batch.rect([left, TAB_LINE], [width, 1.0], FILLED);
+                if spot == Some(Spot::Tabs) {
+                    marker(batch, left - 18.0, TABS_TOP);
+                    marker(batch, left + width + 6.0, TABS_TOP);
+                }
+            }
+        }
+        let about = match spot {
+            Some(Spot::Tabs) => TABS_ABOUT,
+            Some(Spot::Row(row)) => lines[row].about,
+            _ => "",
+        };
+        fonts
+            .small
+            .draw_centered(batch, about, [CENTER, ABOUT_TOP], TextColor::Grey);
+        let on_back = spot == Some(Spot::Back);
+        let color = if on_back {
+            TextColor::Gold
+        } else {
+            TextColor::White
+        };
+        font.draw_centered(batch, BACK, [CENTER, BACK_TOP], color);
+        if on_back {
+            let half = (font.width(BACK) / 2.0).round();
+            marker(batch, CENTER - half - 22.0, BACK_TOP);
+            marker(batch, CENTER + half + 10.0, BACK_TOP);
+        }
+    }
 }
 
-/// The row of the first line of `page`: the list of keys comes before.
-fn first_row(page: Page) -> usize {
-    if page == Page::Controls { 4 } else { 0 }
+/// Each tab with its left edge and width, spread with even gaps.
+fn tab_places(width: impl Fn(&str) -> f32) -> Vec<(Tab, f32, f32)> {
+    let widths = Tab::ALL.map(|tab| width(tab.name()));
+    let room = TABS_RIGHT - TABS_LEFT - widths.iter().sum::<f32>();
+    let gap = room / (Tab::ALL.len() - 1) as f32;
+    let mut left = TABS_LEFT;
+    let mut places = Vec::with_capacity(Tab::ALL.len());
+    for (tab, width) in Tab::ALL.into_iter().zip(widths) {
+        places.push((tab, left.round(), width));
+        left += width + gap;
+    }
+    places
+}
+
+/// The tab under `at`, if any.
+fn tab_at(at: (f32, f32), width: &impl Fn(FontSize, &str) -> f32) -> Option<Tab> {
+    if !(TABS_TOP - 6.0..=TAB_LINE + 4.0).contains(&at.1) {
+        return None;
+    }
+    let places = tab_places(|text| width(FontSize::Medium, text));
+    places
+        .into_iter()
+        .find(|&(_, left, width)| (left - 10.0..=left + width + 10.0).contains(&at.0))
+        .map(|(tab, ..)| tab)
+}
+
+/// What Left (`back`) or Right does to a setting.
+fn change(line: &Line, back: bool) -> GameMenuEvent {
+    if !line.enabled {
+        return GameMenuEvent::Nothing;
+    }
+    if let Some(at) = line.slider {
+        let one = 1.0 / steps(line.choice);
+        let to = on_step(line.choice, at + if back { -one } else { one });
+        return if to == at {
+            GameMenuEvent::Nothing
+        } else {
+            GameMenuEvent::Slid(line.choice, to)
+        };
+    }
+    match (line.value.is_some(), back) {
+        (false, _) => GameMenuEvent::Nothing,
+        (true, true) => GameMenuEvent::ChosenBefore(line.choice),
+        (true, false) => GameMenuEvent::Chosen(line.choice),
+    }
 }
 
 fn draw_keys(batch: &mut SpriteBatch, font: &Font) {
     for (i, (key, does)) in KEYS.into_iter().enumerate() {
-        let top = (KEYS_TOP + i as f32 * KEY_LINE).round();
-        font.draw(batch, key, [KEY_LEFT, top], TextColor::Gold);
+        let top = (ROWS_TOP + i as f32 * KEY_LINE).round();
+        font.draw(batch, key, [NAME_LEFT, top], TextColor::Gold);
         font.draw(batch, does, [KEY_TEXT, top], TextColor::White);
     }
 }
 
-/// Draws a line whose top is at `top`; the marked one has pentagrams beside
-/// it.
+/// Draws a line of the menu over the game, its top at `top`; the marked one
+/// has pentagrams beside it.
 fn draw_line(
     batch: &mut SpriteBatch,
     (font, art): (&Font, &GameMenuArt),
@@ -640,15 +948,8 @@ fn draw_line(
     top: f32,
     (marked, turn): (bool, usize),
 ) {
-    let width = line_width(line, |text| font.width(text));
+    let width = font.width(&line.text);
     let left = (CENTER - width / 2.0).round();
-    if let Some(at) = line.slider {
-        let knob = (KNOB.0 + at * (KNOB.1 - KNOB.0)).round();
-        batch.sprite(art.bar, [BAR[0], top + BAR[1]], Shade::PLAIN);
-        batch.rect([FILL.0, top + FILL.1], [knob, FILL.3], FILL_COLOR);
-        let knob_left = FILL.0 + knob - (KNOB_WIDTH / 2.0).floor();
-        batch.sprite(art.knob, [knob_left, top + KNOB_TOP], Shade::PLAIN);
-    }
     let color = if line.enabled {
         TextColor::Gold
     } else {
@@ -659,6 +960,48 @@ fn draw_line(
         let marker = art.markers[turn % art.markers.len()];
         for x in [left - MARKER_LEFT, left + width + MARKER_RIGHT] {
             batch.sprite(marker, [x, top + MARKER_TOP], Shade::PLAIN);
+        }
+    }
+}
+
+/// Draws a setting, its top at `top`: the name on the left, the value or a
+/// slider on the right, and small pentagrams beside the marked one.
+fn draw_row(
+    batch: &mut SpriteBatch,
+    (font, boxes): (&Font, &BoxArt),
+    line: &Line,
+    top: f32,
+    (marked, turn): (bool, usize),
+) {
+    let name = match (line.enabled, marked) {
+        (false, _) => TextColor::Grey,
+        (true, true) => TextColor::Gold,
+        (true, false) => TextColor::White,
+    };
+    font.draw(batch, &line.text, [NAME_LEFT, top], name);
+    if let Some(at) = line.slider {
+        let knob = (SLIDER_LEFT + at * (VALUE_RIGHT - SLIDER_LEFT)).round();
+        // One that can't be used now is all dark.
+        let (filled, handle) = if line.enabled {
+            (FILLED, KNOB)
+        } else {
+            (TRACK, TRACK)
+        };
+        let bar = VALUE_RIGHT - SLIDER_LEFT;
+        batch.rect([SLIDER_LEFT, top + 8.0], [bar, 2.0], TRACK);
+        batch.rect([SLIDER_LEFT, top + 8.0], [knob - SLIDER_LEFT, 2.0], filled);
+        batch.rect([knob - 2.0, top + 3.0], [5.0, 12.0], handle);
+    } else if let Some(value) = &line.value {
+        let color = if line.enabled {
+            TextColor::Gold
+        } else {
+            TextColor::Grey
+        };
+        font.draw_right(batch, value, [VALUE_RIGHT, top], color);
+    }
+    if marked {
+        for x in [NAME_LEFT - 24.0, VALUE_RIGHT + 8.0] {
+            boxes.draw_marker(batch, [x, top + MARKER_TOP], turn as u64);
         }
     }
 }
@@ -677,19 +1020,10 @@ fn on_step(choice: Choice, at: f32) -> f32 {
     (at.clamp(0.0, 1.0) * steps).round() / steps
 }
 
-fn line_width(line: &Line, width: impl Fn(&str) -> f32) -> f32 {
-    match line.slider {
-        Some(_) => SLIDER_LINE,
-        None => width(&line.text),
-    }
-}
-
 /// The menu's original art, on the GPU.
 pub struct GameMenuArt {
     logo: SpriteHandle,
     markers: Vec<SpriteHandle>,
-    bar: SpriteHandle,
-    knob: SpriteHandle,
 }
 
 impl GameMenuArt {
@@ -703,8 +1037,6 @@ impl GameMenuArt {
         Ok(GameMenuArt {
             logo: load("data\\diabsmal.cel")?[0],
             markers: load("data\\pentspin.cel")?,
-            bar: load("data\\optbar.cel")?[0],
-            knob: load("data\\option.cel")?[0],
         })
     }
 }
@@ -724,41 +1056,76 @@ mod tests {
         }
     }
 
-    /// 20 pixels a letter.
-    fn width(text: &str) -> f32 {
-        20.0 * text.len() as f32
+    /// 20 pixels a letter in the big font, 10 in the others.
+    fn width(size: FontSize, text: &str) -> f32 {
+        let letter = if size == FontSize::Big { 20.0 } else { 10.0 };
+        letter * text.len() as f32
     }
 
-    /// The height of the middle of line `i`.
+    /// The height of the middle of line `i` of the menu over the game.
     fn y(i: usize) -> f32 {
         CLICK_TOP + (i as f32 + 0.5) * LINE
     }
 
+    /// The height of the middle of setting `i`.
+    fn row_y(i: usize) -> f32 {
+        ROWS_TOP + (i as f32 + 0.5) * ROW
+    }
+
+    /// The middle of `tab`.
+    fn tab_middle(tab: Tab) -> (f32, f32) {
+        let places = tab_places(|text| width(FontSize::Medium, text));
+        let (_, left, width) = places.into_iter().find(|p| p.0 == tab).unwrap();
+        (left + width / 2.0, TABS_TOP + 8.0)
+    }
+
     #[test]
-    fn keys_walk_through_the_pages_and_back() {
+    fn keys_go_to_the_settings_and_through_the_tabs() {
         use GameMenuKey::*;
         let v = values();
         let mut menu = GameMenu::in_game(&v);
         menu.key(Down, &v);
         assert_eq!(menu.key(Enter, &v), GameMenuEvent::Moved);
-        assert_eq!(menu.page, Page::Settings);
-        let pages = [Page::Game, Page::Sound, Page::Display, Page::Controls];
-        for (i, page) in pages.into_iter().enumerate() {
-            assert_eq!(menu.line, i);
-            menu.key(Enter, &v);
-            assert_eq!(menu.page, page);
-            // The last line leads back, to the line that led here.
-            menu.line = menu.lines(&v).len() - 1;
-            assert_eq!(menu.key(Enter, &v), GameMenuEvent::Moved);
-            assert_eq!((menu.page, menu.line), (Page::Settings, i));
-            menu.key(Down, &v);
+        // The tabs are marked first: left and right turn the pages.
+        assert_eq!((menu.page, menu.line), (Page::Settings(Tab::Game), 0));
+        for tab in [
+            Tab::Display,
+            Tab::Graphics,
+            Tab::Sound,
+            Tab::Keys,
+            Tab::Game,
+        ] {
+            assert_eq!(menu.key(Right, &v), GameMenuEvent::Moved);
+            assert_eq!(menu.page, Page::Settings(tab));
         }
+        menu.key(Left, &v);
+        assert_eq!(menu.page, Page::Settings(Tab::Keys));
         menu.key(Escape, &v);
         assert_eq!((menu.page, menu.line), (Page::Menu, 1));
         assert_eq!(menu.key(Escape, &v), GameMenuEvent::Closed);
         // From the main menu there is no game page to go back to.
         let mut menu = GameMenu::options();
+        menu.key(Right, &v);
         assert_eq!(menu.key(Escape, &v), GameMenuEvent::Closed);
+    }
+
+    #[test]
+    fn up_and_down_go_from_the_tabs_over_the_settings_to_back() {
+        use GameMenuKey::*;
+        let v = values();
+        let mut menu = GameMenu::open(Page::Settings(Tab::Sound));
+        for line in 1..=6 {
+            menu.key(Down, &v);
+            assert_eq!(menu.line, line);
+        }
+        menu.key(Down, &v);
+        assert_eq!(menu.line, 0, "round to the tabs");
+        menu.key(Up, &v);
+        assert_eq!(menu.key(Enter, &v), GameMenuEvent::Closed, "back");
+        // The keys have no settings: down from the tabs is the way back.
+        let mut menu = GameMenu::open(Page::Settings(Tab::Keys));
+        menu.key(Enter, &v);
+        assert_eq!(menu.line, 1);
     }
 
     #[test]
@@ -799,7 +1166,8 @@ mod tests {
     fn sliders_move_by_keys() {
         use GameMenuKey::*;
         let v = values();
-        let mut menu = GameMenu::open(Page::Sound);
+        let mut menu = GameMenu::open(Page::Settings(Tab::Sound));
+        menu.line = 1;
         assert_eq!(menu.key(Right, &v), GameMenuEvent::Nothing, "full");
         let slid = GameMenuEvent::Slid(Choice::Music, 0.9);
         assert_eq!(menu.key(Left, &v), slid);
@@ -811,14 +1179,15 @@ mod tests {
     fn left_and_right_change_a_setting() {
         use GameMenuKey::*;
         let v = values();
-        let mut menu = GameMenu::open(Page::Display);
+        let mut menu = GameMenu::open(Page::Settings(Tab::Display));
+        menu.line = 1;
         let before = GameMenuEvent::ChosenBefore(Choice::Window);
         assert_eq!(menu.key(Left, &v), before);
         let next = GameMenuEvent::Chosen(Choice::Window);
         assert_eq!(menu.key(Right, &v), next);
         assert_eq!(menu.key(Enter, &v), next);
-        menu.line = 3;
-        assert_eq!(menu.key(Right, &v), GameMenuEvent::Nothing, "a page");
+        menu.line = 9;
+        assert_eq!(menu.key(Right, &v), GameMenuEvent::Nothing, "back");
     }
 
     #[test]
@@ -835,26 +1204,42 @@ mod tests {
         assert_eq!(menu.line, 3, "the key counts");
         menu.point((5.0, 5.0), &v, width);
         assert_eq!(menu.line, 3);
+        // In the settings it marks the tabs, a setting or the way back.
+        let mut menu = GameMenu::open(Page::Settings(Tab::Game));
+        menu.point((5.0, 5.0), &v, width);
+        menu.point((NAME_LEFT, row_y(2)), &v, width);
+        assert_eq!(menu.line, 3);
+        menu.point((CENTER, BACK_TOP + 8.0), &v, width);
+        assert_eq!(menu.line, 8);
+        menu.point(tab_middle(Tab::Sound), &v, width);
+        assert_eq!((menu.line, menu.page), (0, Page::Settings(Tab::Game)));
     }
 
     #[test]
-    fn the_menu_and_its_pages_fade() {
+    fn the_menu_its_pages_and_the_box_fade() {
         let v = values();
         let mut menu = GameMenu::in_game(&v);
         menu.animate(0.05, true);
         assert!(menu.opened.shown() > 0.0 && menu.opened.shown() < 1.0);
         assert_eq!(menu.turned.shown(), 1.0, "the first page is there");
         menu.animate(1.0, true);
-        // The old page goes before the new one comes.
-        menu.turn_to(Page::Settings, 0);
+        // The old page goes before the new one comes, and the box with it.
+        menu.turn_to(Page::Settings(Tab::Game), 0);
         menu.animate(0.04, true);
         assert_eq!(menu.leaving, Some((Page::Menu, 0)));
-        menu.turn_to(Page::Sound, 0);
+        assert_eq!(menu.boxed.shown(), 0.0);
+        menu.turn_to(Page::Settings(Tab::Sound), 0);
         assert_eq!(menu.leaving, Some((Page::Menu, 0)), "still the same");
         menu.animate(0.05, true);
         assert!(menu.leaving.is_none() && menu.turned.shown() < 1.0);
         menu.animate(0.2, true);
         assert_eq!(menu.turned.shown(), 1.0);
+        assert_eq!(menu.boxed.shown(), 1.0);
+        // Another tab: only the settings fade, the box stays.
+        menu.turn_to(Page::Settings(Tab::Game), 0);
+        menu.animate(0.05, true);
+        assert!(menu.turned.shown() < 1.0);
+        assert_eq!(menu.boxed.shown(), 1.0);
         menu.animate(0.05, false);
         assert!(!menu.is_gone());
         menu.animate(0.2, false);
@@ -864,34 +1249,24 @@ mod tests {
         menu.animate(f32::INFINITY, true);
         assert!(menu.leaving.is_none() && menu.turned.shown() == 1.0);
         assert_eq!(menu.opened.shown(), 1.0);
-    }
-
-    #[test]
-    fn the_list_of_keys_is_above_the_way_back() {
-        let v = values();
-        let mut menu = GameMenu::open(Page::Settings);
-        menu.turn_to(Page::Controls, 0);
-        assert!(KEYS_TOP + KEYS.len() as f32 * KEY_LINE < CLICK_TOP + 4.0 * LINE);
-        let click = menu.click((CENTER, y(0)), &v, width);
-        assert_eq!(click, GameMenuEvent::Nothing);
-        menu.click((CENTER, y(4)), &v, width);
-        assert_eq!(menu.page, Page::Settings);
+        assert_eq!(menu.boxed.shown(), 0.0);
     }
 
     #[test]
     fn sliders_follow_the_mouse() {
         let v = values();
-        let mut menu = GameMenu::open(Page::Sound);
-        let middle = FILL.0 + (KNOB.0 + KNOB.1) / 2.0;
-        let click = menu.click((middle, y(0)), &v, width);
+        let mut menu = GameMenu::open(Page::Settings(Tab::Sound));
+        let middle = (SLIDER_LEFT + VALUE_RIGHT) / 2.0;
+        let click = menu.click((middle, row_y(0)), &v, width);
         assert_eq!(click, GameMenuEvent::Slid(Choice::Music, 0.5));
         let far = menu.drag(0.0, &v);
         assert_eq!(far, GameMenuEvent::Slid(Choice::Music, 0.0));
         menu.release();
         assert_eq!(menu.drag(300.0, &v), GameMenuEvent::Nothing);
         // A click on its name only marks it.
-        assert_eq!(menu.click((100.0, y(1)), &v, width), GameMenuEvent::Moved);
-        assert_eq!(menu.line, 1);
+        let name = (NAME_LEFT + 10.0, row_y(1));
+        assert_eq!(menu.click(name, &v, width), GameMenuEvent::Moved);
+        assert_eq!(menu.line, 2);
     }
 
     #[test]
@@ -903,33 +1278,65 @@ mod tests {
         for beside in [(20.0, y(2)), (CENTER, 100.0), (CENTER, y(5))] {
             assert_eq!(menu.click(beside, &v, width), GameMenuEvent::Nothing);
         }
+        // In the settings: a tab, a setting, and the way back.
+        menu.click((CENTER, y(1)), &v, width);
+        menu.click(tab_middle(Tab::Graphics), &v, width);
+        assert_eq!(menu.page, Page::Settings(Tab::Graphics));
+        let blood = menu.click((CENTER, row_y(7)), &v, width);
+        assert_eq!(blood, GameMenuEvent::Chosen(Choice::Blood));
+        let below = menu.click((CENTER, row_y(8)), &v, width);
+        assert_eq!(below, GameMenuEvent::Nothing);
+        menu.click((CENTER, BACK_TOP + 8.0), &v, width);
+        assert_eq!((menu.page, menu.line), (Page::Menu, 1));
+    }
+
+    #[test]
+    fn the_light_settings_need_the_new_light() {
+        use GameMenuKey::*;
+        let original = values();
+        let mut menu = GameMenu::open(Page::Settings(Tab::Graphics));
+        menu.key(Down, &original);
+        menu.key(Down, &original);
+        assert_eq!(menu.line, 7, "past them to sparks and smoke");
+        let new = Values {
+            smooth_light: true,
+            glow: 0.5,
+            ..values()
+        };
+        menu.line = 3;
+        assert_eq!(
+            menu.key(Right, &new),
+            GameMenuEvent::Slid(Choice::Glow, 0.6)
+        );
+        menu.line = 5;
+        assert_eq!(
+            menu.key(Enter, &new),
+            GameMenuEvent::Chosen(Choice::Flicker)
+        );
     }
 
     #[test]
     fn without_sound_the_volumes_are_skipped() {
         let v = Values::default();
-        let mut menu = GameMenu::open(Page::Sound);
-        assert_eq!(menu.key(GameMenuKey::Enter, &v), GameMenuEvent::Nothing);
+        let mut menu = GameMenu::open(Page::Settings(Tab::Sound));
         menu.key(GameMenuKey::Down, &v);
-        assert_eq!(menu.line, 3);
+        assert_eq!(menu.line, 4, "footsteps");
+        menu.point((5.0, 5.0), &v, width);
+        menu.point((NAME_LEFT, row_y(0)), &v, width);
+        assert_eq!(menu.line, 4, "music can't be marked");
     }
 
     #[test]
-    fn every_page_fits_above_the_control_panel() {
+    fn everything_fits_where_it_belongs() {
         let v = values();
-        for page in [
-            Page::Menu,
-            Page::Settings,
-            Page::Game,
-            Page::Sound,
-            Page::Display,
-            Page::Picture,
-            Page::MoreDisplay,
-            Page::MoreGame,
-            Page::MoreSound,
-        ] {
-            let lines = GameMenu::open(page).lines(&v).len() as f32;
-            assert!(TEXT_TOP + lines * LINE <= 352.0, "{page:?}");
+        let menu = GameMenu::open(Page::Menu).lines(&v).len() as f32;
+        assert!(TEXT_TOP + menu * LINE <= 352.0, "above the control panel");
+        for tab in Tab::ALL {
+            let rows = GameMenu::open(Page::Settings(tab)).lines(&v).len() as f32;
+            assert!(ROWS_TOP + rows * ROW <= BOTTOM_DIVIDER, "{tab:?}");
         }
+        // The keys fit, and the way back is inside the box (it ends at 325).
+        const { assert!(ROWS_TOP + KEYS.len() as f32 * KEY_LINE <= BOTTOM_DIVIDER) };
+        const { assert!(BACK_TOP + ROW <= 325.0) };
     }
 }

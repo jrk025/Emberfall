@@ -85,6 +85,9 @@ pub struct Instance {
     color: [u8; 4],
     /// Drawing mode (see the `MODE_` constants) and the packed [`Shade`].
     params: [u32; 2],
+    /// Bit 0: a piece of the level, which fits against its neighbors (see
+    /// [`SpriteBatch::set_pieces`]).
+    flags: u32,
 }
 
 /// Where a sprite's light comes from.
@@ -256,6 +259,8 @@ const LINE_WIDTH_STEPS: f32 = 16.0;
 #[derive(Debug, Clone, Default)]
 pub struct SpriteBatch {
     instances: Vec<Instance>,
+    /// What is added now are pieces of the level.
+    pieces: bool,
 }
 
 impl SpriteBatch {
@@ -267,6 +272,7 @@ impl SpriteBatch {
     /// Removes everything (keeps the memory for reuse next frame).
     pub fn clear(&mut self) {
         self.instances.clear();
+        self.pieces = false;
     }
 
     /// Number of rectangles in the batch.
@@ -365,7 +371,19 @@ impl SpriteBatch {
             src: [x, y + first as u16, w, (last - first) as u16],
             color: [hidden(from - first), hidden(last - to), 0, 255],
             params: [MODE_GLIDE, shade.packed()],
+            flags: self.flags(),
         });
+    }
+
+    /// From now on, what is added are pieces of the level (floors, walls),
+    /// or not. Smooth pictures cut the edges of pieces sharply, for they
+    /// fit against each other and a soft edge would leave a seam.
+    pub fn set_pieces(&mut self, pieces: bool) {
+        self.pieces = pieces;
+    }
+
+    fn flags(&self) -> u32 {
+        u32::from(self.pieces)
     }
 
     /// Moves everything added since the batch had `from` rectangles by `by`
@@ -394,6 +412,7 @@ impl SpriteBatch {
             src: [0; 4],
             color,
             params: [MODE_SOLID, 0],
+            flags: self.flags(),
         });
     }
 
@@ -405,6 +424,7 @@ impl SpriteBatch {
             src: [0, 0, 1, 1],
             color,
             params: [MODE_PUFF, 0],
+            flags: self.flags(),
         });
     }
 
@@ -428,6 +448,7 @@ impl SpriteBatch {
             src: [0; 4],
             color,
             params: [MODE_LINE, u32::from(rising) | width_steps << 1],
+            flags: self.flags(),
         });
     }
 
@@ -460,6 +481,7 @@ impl SpriteBatch {
             src: sprite.atlas,
             color,
             params: [mode, shade],
+            flags: self.flags(),
         });
     }
 }
@@ -504,6 +526,14 @@ pub struct View {
     /// light field adds to it. `None` indoors, where all light comes from
     /// the field.
     pub sky: Option<[f32; 3]>,
+    /// Under the sky, the pillars (left, top, right, bottom, edges
+    /// included) whose walls the lamps light all the way up; elsewhere their
+    /// light stays low, under the roofs. All zero: nowhere.
+    pub tall: [f32; 4],
+    /// The pictures' steps are smoothed into clean slopes (see "Smooth
+    /// pictures" in `docs/mechanics/lighting.md`); otherwise every texel is a
+    /// sharp block.
+    pub smooth: bool,
 }
 
 impl View {
@@ -513,6 +543,8 @@ impl View {
         scale: 1.0,
         recolor: 0,
         sky: None,
+        tall: [0.0; 4],
+        smooth: false,
     };
 }
 
@@ -524,9 +556,13 @@ struct Globals {
     view_offset: [f32; 2],
     view_scale: f32,
     recolor: u32,
-    _pad: [f32; 2],
+    /// 1 for smooth pictures.
+    smooth: u32,
+    _pad: f32,
     /// The sky's light, then 1 if there is a sky.
     sky: [f32; 4],
+    /// See [`View::tall`].
+    tall: [f32; 4],
 }
 
 /// Owns the atlas, the palettes and the pipelines, and draws [`SpriteBatch`]es.
@@ -840,7 +876,7 @@ impl SpriteRenderer {
     }
 
     /// Marks how full the atlas is now, so everything added later can be
-    /// freed with [`Self::release_atlas_to`] (e.g. a level's graphics).
+    /// freed with [`Self::release_atlas_to`] (for example a level's graphics).
     pub fn atlas_mark(&self) -> AtlasMark {
         AtlasMark(self.packer.clone())
     }
@@ -885,8 +921,10 @@ impl SpriteRenderer {
             view_offset: view.offset,
             view_scale: view.scale,
             recolor: u32::from(view.recolor),
-            _pad: [0.0; 2],
+            smooth: u32::from(view.smooth),
+            _pad: 0.0,
             sky: view.sky.map_or([0.0; 4], |[r, g, b]| [r, g, b, 1.0]),
+            tall: view.tall,
         };
         let uniform_offset = self.pass_cursor * UNIFORM_STRIDE;
         gpu.queue
@@ -1004,6 +1042,7 @@ fn create_pipeline(
                         1 => Uint16x4,
                         2 => Unorm8x4,
                         3 => Uint32x2,
+                        4 => Uint32,
                     ],
                 })],
             },
@@ -1194,6 +1233,17 @@ mod tests {
         let sprite = sprites.add_image(gpu, &picture).unwrap();
         let mut batch = SpriteBatch::new();
         batch.gliding(sprite, [0.0, y], rows, Shade::PLAIN);
+        let view = View {
+            scale,
+            ..View::IDENTITY
+        };
+        let bytes = drawn(gpu, &mut sprites, &batch, view);
+        bytes.chunks(256).map(|row| row[0]).collect()
+    }
+
+    /// Draws `batch` into a black image in memory, 64×16 pixels, and gives
+    /// its bytes, row by row (RGBA).
+    fn drawn(gpu: &Gpu, sprites: &mut SpriteRenderer, batch: &SpriteBatch, view: View) -> Vec<u8> {
         // Rows of a copied texture must be 256 bytes long: 64 pixels.
         let size = wgpu::Extent3d {
             width: 64,
@@ -1224,12 +1274,8 @@ mod tests {
             format,
             size: (64, 16),
         };
-        let view = View {
-            scale,
-            ..View::IDENTITY
-        };
         let black = Some(wgpu::Color::BLACK);
-        sprites.draw(gpu, &mut encoder, target, view, &batch, black);
+        sprites.draw(gpu, &mut encoder, target, view, batch, black);
         encoder.copy_texture_to_buffer(
             image.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -1248,7 +1294,70 @@ mod tests {
             .poll(wgpu::PollType::wait_indefinitely())
             .unwrap();
         let bytes = buffer.get_mapped_range(..).unwrap();
-        bytes.chunks(256).map(|row| row[0]).collect()
+        bytes.to_vec()
+    }
+
+    #[test]
+    fn the_shader_is_valid() {
+        use wgpu::naga::valid::{Capabilities, Validator};
+        let source = include_str!("sprites.wgsl");
+        let module = wgpu::naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+        let mut validator = Validator::new(Default::default(), Capabilities::all());
+        if let Err(e) = validator.validate(&module) {
+            panic!("{}", e.emit_to_string(source));
+        }
+    }
+
+    #[test]
+    fn smooth_pictures_turn_steps_into_slopes() {
+        let Ok(gpu) = Gpu::without_window() else {
+            return; // no graphics card here
+        };
+        let mut sprites = SpriteRenderer::new(&gpu);
+        // A step:  . . . .
+        //          . X . .
+        //          . X X .
+        //          . . . .
+        let x = Some(255);
+        let picture = IndexedImage {
+            width: 4,
+            height: 4,
+            #[rustfmt::skip]
+            pixels: vec![
+                None, None, None, None,
+                None, x, None, None,
+                None, x, x, None,
+                None, None, None, None,
+            ],
+        };
+        let sprite = sprites.add_image(&gpu, &picture).unwrap();
+        // Four pixels to a texel; the step's empty texel is pixels 8–11
+        // across, 4–7 down.
+        let mut bright = |smooth: bool, pieces: bool| {
+            let mut batch = SpriteBatch::new();
+            batch.set_pieces(pieces);
+            batch.sprite(sprite, [0.0, 0.0], Shade::PLAIN);
+            let view = View {
+                scale: 4.0,
+                smooth,
+                ..View::IDENTITY
+            };
+            let bytes = drawn(&gpu, &mut sprites, &batch, view);
+            move |x: usize, y: usize| bytes[y * 256 + x * 4]
+        };
+        let sharp = bright(false, false);
+        assert_eq!((sharp(8, 7), sharp(5, 5), sharp(11, 4)), (0, 255, 0));
+        let smooth = bright(true, false);
+        assert_eq!(smooth(8, 7), 255, "the step's corner is filled");
+        assert_eq!((smooth(11, 4), smooth(5, 5)), (0, 255), "the rest stays");
+        assert!((60..200).contains(&smooth(8, 6)), "soft on the line");
+        let piece = bright(true, true);
+        assert_eq!(
+            (piece(8, 7), piece(8, 6), piece(9, 5)),
+            (255, 255, 0),
+            "sharp"
+        );
     }
 
     #[test]
@@ -1315,8 +1424,8 @@ mod tests {
         }
         let alphas: Vec<u8> = batch.instances().iter().map(|i| i.color[3]).collect();
         assert_eq!(alphas, [0, 128, 255]);
-        // The struct layout the shader expects: 36 bytes per instance.
-        assert_eq!(std::mem::size_of::<Instance>(), 36);
+        // The struct layout the shader expects: 40 bytes per instance.
+        assert_eq!(std::mem::size_of::<Instance>(), 40);
     }
 
     #[test]

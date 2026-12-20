@@ -18,6 +18,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::KeyCode;
 
 use super::App;
+use super::windows::Pane;
 use crate::gamepad::{Arrow, PadButton};
 use crate::input::Action;
 
@@ -340,12 +341,20 @@ impl App {
                 return place;
             }
         }
+        // A moved window takes its first place with it.
+        let moved = |window, (x, y): (f32, f32)| {
+            let [dx, dy] = self.window_offset(window);
+            (x + dx, y + dy)
+        };
         if self.panel_open && (wanted || !on_the_right) {
-            return CharacterPanel::first_place(hero);
+            return moved(Pane::Character, CharacterPanel::first_place(hero));
         }
         match self.item_layout() {
             Some(layout) if self.inventory_open => layout.first_place(),
-            _ if self.spell_book_open => SpellBook::new(ui_size, self.hellfire()).first_place(),
+            _ if self.spell_book_open => {
+                let book = SpellBook::new(ui_size, self.hellfire());
+                moved(Pane::Book, book.first_place())
+            }
             _ => (ui_size.0 / 2.0, ui_size.1 / 2.0),
         }
     }
@@ -640,6 +649,17 @@ mod tests {
         app.gamepad.pad.push_left(-1.0, 0.0);
         run(&mut app, 1);
         assert!(app.pad_play.steering, "turned: off at once");
+    }
+
+    #[test]
+    fn left_and_right_in_the_quest_log_show_the_hero_stats() {
+        let Some(mut app) = app(&[]) else { return };
+        app.quest_log_open = true;
+        assert_eq!(app.pad_mode(), PadMode::Keys, "the D-pad sends arrow keys");
+        assert!(app.menu_key(KeyCode::ArrowRight));
+        assert!(app.quest_log_open && app.hero_stats);
+        assert!(app.menu_key(KeyCode::ArrowLeft));
+        assert!(app.quest_log_open && !app.hero_stats);
     }
 
     #[test]

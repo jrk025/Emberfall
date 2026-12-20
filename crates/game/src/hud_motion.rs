@@ -29,6 +29,8 @@ pub struct Wanted {
     pub inventory: bool,
     /// The spell book.
     pub book: bool,
+    /// The stash in town.
+    pub stash: bool,
     /// The spell list.
     pub spells: bool,
     /// The names of the items on the ground.
@@ -62,6 +64,8 @@ pub struct HudMotion {
     pub inventory: Fade,
     /// The spell book.
     pub book: Fade,
+    /// The stash in town.
+    pub stash: Fade,
     /// The spell list.
     pub spells: Fade,
     /// The names of the items on the ground.
@@ -104,6 +108,7 @@ impl HudMotion {
             (&mut self.quests, wanted.quests, SLIDING),
             (&mut self.inventory, wanted.inventory, SLIDING),
             (&mut self.book, wanted.book, SLIDING),
+            (&mut self.stash, wanted.stash, SLIDING),
             (&mut self.spells, wanted.spells, SLIDING),
             (&mut self.names, wanted.names, FADING),
             (&mut self.chat, wanted.chat, FADING),
@@ -150,6 +155,32 @@ pub fn left_of_place(fade: &Fade) -> f32 {
     -(PANEL_WIDTH * (1.0 - fade.shown())).round()
 }
 
+/// How far a window that can be moved rises into place.
+const RISE: f32 = 16.0;
+
+/// How a window that is `fade` open is drawn: how far from its place and
+/// how solid. It slides in from its `side` of the screen (-1 left, 1
+/// right), or, if it can be moved (`rise`) and so may be anywhere, it
+/// rises a little and fades in. `None` while it is away.
+pub fn window_motion(fade: &Fade, side: f32, rise: bool) -> Option<([f32; 2], f32)> {
+    let shown = fade.shown();
+    if shown <= 0.0 {
+        return None;
+    }
+    Some(if rise {
+        ([0.0, (RISE * (1.0 - shown)).round()], shown)
+    } else {
+        ([-side * left_of_place(fade), 0.0], 1.0)
+    })
+}
+
+/// `units` of the UI as a whole number of pixels, where `scale` pixels
+/// make a unit. Every sprite snaps to a pixel on its own, so what slides
+/// must move by whole pixels, or its parts shake against each other.
+pub fn whole_pixels(units: f32, scale: f32) -> f32 {
+    (units * scale).round() / scale
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,11 +223,27 @@ mod tests {
         let left = left_of_place(&motion.character);
         assert!(left < 0.0 && left > -PANEL_WIDTH, "{left}");
         assert!(motion.lit()[0].1 < 1.0);
+        let ([x, _], solid) = window_motion(&motion.character, -1.0, false).unwrap();
+        assert_eq!((x, solid), (left, 1.0), "slides in from the left, solid");
+        let ([x, y], solid) = window_motion(&motion.character, -1.0, true).unwrap();
+        assert!(x == 0.0 && y > 0.0 && solid < 1.0, "rises and fades in");
         motion.step(1.0, &hero, &wanted);
         assert_eq!(left_of_place(&motion.character), 0.0);
+        let open = window_motion(&motion.character, 1.0, true);
+        assert_eq!(open, Some(([0.0, 0.0], 1.0)));
         assert_eq!(motion.lit(), [(map, 1.0)]);
         motion.step(f32::INFINITY, &hero, &Wanted::default());
         assert!(motion.lit().is_empty());
         assert_eq!(motion.character.shown(), 0.0);
+        assert_eq!(window_motion(&motion.character, -1.0, true), None);
+    }
+
+    #[test]
+    fn slides_move_by_whole_pixels() {
+        for units in [0.4, 1.0, 7.3, 143.0] {
+            let pixels = whole_pixels(units, 1.5) * 1.5;
+            assert!((pixels - pixels.round()).abs() < 1e-4, "{units}");
+        }
+        assert_eq!(whole_pixels(7.0, 2.0), 7.0);
     }
 }

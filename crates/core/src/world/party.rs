@@ -504,6 +504,7 @@ impl World {
     /// hero a level up; the others are told with their events.
     pub(super) fn share_exp(&mut self, hit_by: u8, level: i32, exp: i32) -> bool {
         let share = exp / (hit_by.count_ones() as i32).max(1);
+        let share = share * (100 + self.quests.rules.exp_bonus() as i32) / 100;
         let takes_part = |id: HeroId| hit_by & (1 << id) != 0;
         for m in &mut self.others {
             if takes_part(m.id) && m.player.stats.gain_exp(level, share) > 0 {

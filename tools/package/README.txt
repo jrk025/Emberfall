@@ -39,11 +39,19 @@ the main menu says so in its lower left corner. Nothing is downloaded or
 installed by itself. To turn this off, write  no_update_check: true,  into
 settings.ron.
 
+Hardcore
+--------
+A new hero can be made HARDCORE (after the name). They are saved only in
+town: in the dungeon there is no saving, and leaving from there goes back
+to the last save in town. If a hardcore hero dies, their file is deleted
+and they are gone for good. Hardcore heroes only play alone.
+
 Multi player
 ------------
 One player chooses Multi Player and Host Game; allow it when Windows asks.
-The others choose Join Game and type the address in the corner of the host's
-screen. All need the same version of Emberfall. Over the internet use a VPN (type the
+The others choose Join Game: games on the same home network are listed by
+themselves, click one twice. For a game elsewhere choose Enter Address and
+type the address in the corner of the host's screen. All need the same version of Emberfall. Over the internet use a VPN (type the
 host's address in it), or open TCP port 6113 in the host's router.
 Whoever dies leaves their gear there and can begin again in town (Esc).
 Enter writes to the others. A scroll of Resurrect (from Pepin) brings a dead

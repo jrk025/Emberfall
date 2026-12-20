@@ -1,7 +1,7 @@
 //! Golden tests against the real `DIABDAT.MPQ`.
 //!
 //! The archive is never committed, so these tests are skipped (with a
-//! message) when `assets/DIABDAT.MPQ` is missing, e.g. on CI. The expected
+//! message) when `assets/DIABDAT.MPQ` is missing, for example on CI. The expected
 //! CRC-32 values come from another tool (gzip), not from our own code.
 
 use std::path::{Path, PathBuf};

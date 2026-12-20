@@ -127,6 +127,8 @@ impl World {
         if self.red_portal_at(square) {
             return Some(match self.area {
                 Area::Quest(q) => (Area::Dungeon(q.depth()), Arrival::BackFrom(q)),
+                // The pit's way out.
+                Area::Pit => (Area::Town, Arrival::FromPit),
                 _ => (Area::Quest(QuestLevel::Lazarus), Arrival::Entrance),
             });
         }

@@ -126,9 +126,42 @@ changes, so dozens of torches cost well under a millisecond per frame.
   and added softly where the picture is dark. The brightest parts bend gently
   toward white instead of being cut off, and the corners of the screen are a
   little darker. Panels and texts are drawn after that.
+- **Fire lives.** Flames flicker a little, each in its own time, and turn a
+  deeper orange as they sink and whiter as they flare. Glowing ground breathes
+  slowly.
+- **Light fades.** When a bolt or a flame is gone, its light doesn't go out
+  at once: it shrinks away where it was for half a second (10 ticks).
+- **Lightning flashes.** Every new piece of a bolt lights the room blue for a
+  moment (3 ticks), its light shrinking from radius 9 to its own.
+- **The Caves' lava glows** with a small light (radius 3) on every pillar of
+  it, like the Crypt's; the original lights only the Nest's and the Crypt's.
 - **Town** has one calm evening, a little darker than the original's, so that
-  lamps and spells can add to it. They don't reach the roofs. There was a day
+  lamps and spells can add to it. They don't reach the roofs, only the Cathedral's tall walls, which the
+  torches on both sides of its door light all the way up, fading slowly. There was a day
   and night with rain for a while; the owner took it out again.
+- **The player's taste** (GRAPHICS tab; each slider's middle is the look
+  above). LIGHT STRENGTH raises the brightness of lit places to a power,
+  from twice to half as bright, so darkness stays dark and nothing more is
+  seen. GLOW adds from no glow to twice as much. COLORS goes from white light
+  to colors twice as deep (white plus twice the difference). FLICKER off keeps
+  every light at its own radius. DARK CORNERS goes from none to twice as dark.
+  With the original's light these can't be changed.
+
+## Smooth pictures
+
+*Our own, off by default (DISPLAY, VIEW: WIDE SMOOTH); only drawn.*
+
+Every pixel of the original's pictures is a sharp block on the screen. With
+smooth pictures, the steps in them become clean slopes, as in Scale2x but cut
+at any zoom: where two neighbors of a pixel's corner look the same (the same
+color, or both empty) and unlike the pixel, the corner beyond the line through
+the middles of its two edges takes their color. Lines one pixel thick stay
+whole, for their far sides must differ too. The slope's edge is soft, half a
+screen pixel on each side, except where a floor or wall piece meets emptiness:
+pieces fit against each other, and soft edges there would leave seams. Text,
+stains and the panels stay sharp. Only in widescreen, where a pixel of the
+picture is two or more on the screen; 4:3 draws the picture at its own size
+first, and has its own smooth scaling.
 
 ## Sparks, smoke and dust
 
@@ -144,7 +177,7 @@ Ours alone; the original's air is empty.
   It stands still while the game does.
 - It is only drawn: the rules of the game never ask about it, and it has
   random numbers of its own, so games stay the same with and without it.
-- Turned off under DISPLAY, LIGHT, SPARKS AND SMOKE.
+- Turned off under GRAPHICS, SPARKS AND SMOKE.
 
 ## Sight
 

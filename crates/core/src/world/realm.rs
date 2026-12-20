@@ -163,6 +163,8 @@ impl Realm<'_> {
             Area::Town => self.here.quests.leave(0),
             Area::Dungeon(depth) => self.here.quests.leave(depth),
             Area::Quest(level) => self.here.quests.leave_quest_level(level),
+            // (The pit is only for playing alone.)
+            Area::Pit => {}
         }
         self.make_sure_of(assets, area, arrival)?;
         if from == area {

@@ -22,7 +22,20 @@ What it adds:
 - Widescreen or the original 4:3, at any resolution and high frame rates
 - Smooth movement and light, and soft animations in the menus
 - Gamepad support
-- Multiplayer for up to four players, on a home network or over a VPN
+- Hardcore heroes: saved only in town, and one death ends them
+- Two more difficulties after Hell, Torment and Inferno. Each one opens when
+  Diablo dies on the one before, and the hero can go on with everything
+  they have
+- Eight unique items of our own, found only on Torment and Inferno
+- A stash chest in Tristram for gold and items, shared by your heroes
+- Cain's bounties: hunts and item requests that grow harder over time
+- Wirt's lucky box, a rest at Ogden's for more experience, and a hero stats
+  page (H)
+- The pit: survive waves of monsters, from hero level 10
+- Game rules for a new game (more gold, tough foes, no potions), light
+  settings, and windows you can move
+- Multiplayer for up to four players, on a home network (games there are
+  found by themselves) or over a VPN
 - Optional extras you can turn off: monster life bars, floating experience
   numbers, a smoother light
 - Heroes that can be played in Emberfall, the original Diablo and DevilutionX

@@ -98,6 +98,7 @@ impl World {
             }
             (_, Area::Dungeon(depth)) => format!("Up to {}", place(depth)),
             (_, Area::Quest(level)) => format!("To {}", level.name()),
+            (_, Area::Pit) => "Into the pit".to_string(),
         })
     }
 
@@ -212,6 +213,9 @@ mod tests {
         }
         let mut world = World::town(level, Vec::<TownerData>::new(), (10, 10), 3);
         world.area = Area::Dungeon(2);
+        // No town stash on this dungeon floor.
+        world.objects.clear();
+        world.refresh_object_squares();
         world
     }
 

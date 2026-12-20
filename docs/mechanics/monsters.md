@@ -175,12 +175,12 @@ in this game (whoever killed them), the more about it:
 
 | Dead of its type | Lines |
 |---|---|
-| any | "Total kills: n" |
+| any | "Undead, total kills: n": its kind of creature (Undead, Demon or Animal, which some weapons care about) and the kills, on one line since the box holds five (our own addition, like DevilutionX's) |
 | 30 or more | "Hit Points: least-most" (the type's, halved in single player) |
 | 15 or more | "Resists: ..." and "Immune: ..." with those of Magic, Fire and Lightning that apply, or "No magic resistance" (acid isn't mentioned) |
 
 A unique monster's name is gold. Instead of the lines above it has two that
-only say whether there is anything: "Some Magic Resistances" or "No
+only say whether there is anything (after a line with its kind of creature): "Some Magic Resistances" or "No
 Resistances", and "Some Magic Immunities" or "No Immunities". The counts are
 part of the saved game and start over with a new one.
 

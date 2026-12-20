@@ -1,7 +1,7 @@
 //! Golden test: play a little in every area of the real game data, save,
 //! read the save back, and check that nothing is lost: the save taken again
 //! is the same text, and the game goes on the same way. Skipped when the
-//! archive is missing (e.g. on CI).
+//! archive is missing (for example on CI).
 
 use std::path::Path;
 
@@ -91,6 +91,25 @@ fn old_saves_keep_the_hotkeys_f5_to_f8() {
     let mut expected = Hotkeys::default();
     (expected[4], expected[7]) = (firebolt, firebolt);
     assert_eq!(friend.hotkeys, expected);
+}
+
+#[test]
+fn a_hardcore_hero_stays_hardcore() {
+    let mut friend = SavedFriend {
+        version: VERSION,
+        hero: Character::starting(Class::Rogue),
+        held: None,
+        spell: None,
+        hotkeys: hotkeys(),
+    };
+    let text = friend.to_text().unwrap();
+    assert!(!text.contains("hardcore"), "left out when it is not");
+    assert!(!d1_core::save::is_hardcore(&text));
+    friend.hero.hardcore = true;
+    let text = friend.to_text().unwrap();
+    assert!(d1_core::save::is_hardcore(&text));
+    assert!(SavedFriend::from_text(&text).unwrap().hero.hardcore);
+    assert!(!d1_core::save::is_hardcore("no save"));
 }
 
 /// The game of `world`, with a bit of everything.
@@ -379,4 +398,43 @@ fn the_same_seed_still_makes_the_same_levels() {
         })
         .collect();
     assert_eq!(made, LEVELS);
+}
+
+#[test]
+fn the_hero_stats_and_game_rules_survive_saving() {
+    let Some(mut assets) = open() else { return };
+    let mut quests = Quests::every();
+    quests.rules = d1_core::rules::Rules {
+        more_gold: true,
+        tough_monsters: true,
+        no_potions: true,
+    };
+    let game = check_with(&mut assets, Area::Town, Class::Rogue, &quests, |world| {
+        let hero = &mut world.player.stats;
+        hero.record = d1_core::character::Record {
+            played_ticks: 123_456,
+            slain: 789,
+            bosses_slain: 12,
+            deaths: 3,
+            gold_found: 45_678,
+            deepest: 11,
+            boxes_opened: 7,
+            rests: 5,
+        };
+        hero.bounties_done = 9;
+        hero.rested_ticks = 4321;
+        hero.rest_again_at = 200_000;
+        hero.boxes_this_visit = 2;
+    });
+    let read = SavedGame::from_text(&game.to_text().unwrap()).unwrap();
+    let hero = &read.hero;
+    // Time goes on while the game is played before saving.
+    assert!(hero.record.played_ticks >= 123_456);
+    let r = &hero.record;
+    let counts = (r.slain, r.bosses_slain, r.deaths, r.gold_found, r.deepest);
+    assert_eq!(counts, (789, 12, 3, 45_678, 11));
+    assert_eq!((r.boxes_opened, r.rests, hero.bounties_done), (7, 5, 9));
+    assert_eq!((hero.rest_again_at, hero.boxes_this_visit), (200_000, 2));
+    assert!(hero.rested_ticks > 0);
+    assert_eq!(read.quests.rules, quests.rules);
 }

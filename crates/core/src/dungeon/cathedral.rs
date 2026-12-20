@@ -2,7 +2,7 @@
 //! them, dividing walls with doors. See "Cathedral" in
 //! `docs/mechanics/dungeons.md`.
 
-// Tile names are kept as written in the docs (e.g. `HWallEnd`), which reads
+// Tile names are kept as written in the docs (for example `HWallEnd`), which reads
 // better than SHOUTING_CASE for a long list of wall shapes.
 #![allow(non_upper_case_globals)]
 
@@ -397,7 +397,31 @@ fn bud_rooms(mask: &mut Mask, rng: &mut Rng, parent: Rect, vertical: bool) {
 
 /// Turns the floor mask into floor, wall and dirt tiles (walls go on the
 /// empty tile up or left of floor).
-fn walls_from_mask(mask: &Mask) -> TileGrid {
+/// The pit's hall (our own): two of the Cathedral's pillared chambers
+/// joined by the hallway's arches, with the usual decorations and lamps.
+pub(super) fn arena(rng: &mut Rng) -> TileGrid {
+    let mut mask = Mask::default();
+    mask.fill(15, 15, 10, 10);
+    mask.fill(29, 15, 10, 10);
+    mask.fill(18, 17, 21, 6);
+    let mut work = Work {
+        tiles: walls_from_mask(&mask),
+        protected: Mask::default(),
+        chamber: Mask::default(),
+    };
+    let layout = Layout {
+        vertical: false,
+        chambers: [false, true, true],
+    };
+    add_chambers(&mut work, &layout);
+    apply_rules(&mut work.tiles, FIX_PASS_1);
+    apply_rules(&mut work.tiles, FIX_PASS_2);
+    apply_rules(&mut work.tiles, FIX_PASS_3);
+    finish(&mut work, rng);
+    work.tiles
+}
+
+pub(super) fn walls_from_mask(mask: &Mask) -> TileGrid {
     let mut tiles = TileGrid::filled(Dirt);
     for (x, y) in TileGrid::positions() {
         if x == 39 || y == 39 {

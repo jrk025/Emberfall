@@ -8,14 +8,15 @@ use d1_assets::Assets;
 use d1_core::character::{ArmorLook, Character, Class, ClassData, WeaponLook};
 use d1_core::dungeon::Theme;
 use d1_core::item_data::School;
-use d1_core::level::pillar_center;
+use d1_core::level::{GRID_SIZE, Level, pillar_center};
+use d1_core::light_field::{Glow, Light};
 use d1_core::math::Vec2;
 use d1_core::monster::{Monster, anim};
 use d1_core::monster_data::monster_kinds;
 use d1_core::player::{Player, Pose};
 use d1_core::quest::{QuestId, Status};
 use d1_core::unique_data::uniques;
-use d1_core::world::{Area, World};
+use d1_core::world::{Area, Pit, World};
 use d1_render::{Gpu, RECOLORS, SpriteBatch, SpriteHandle, SpriteRenderer};
 use d1_ui::{Fonts, TextColor};
 
@@ -83,7 +84,7 @@ pub fn look_of(hero: &Character) -> HeroLook {
 }
 
 /// The folder name of `look` for a class whose files start with `class`,
-/// e.g. `wld` (a Warrior in light armor with sword and shield).
+/// for example `wld` (a Warrior in light armor with sword and shield).
 fn look_folder(class: char, (armor, weapon): Look) -> String {
     let a = match armor {
         ArmorLook::Light => 'l',
@@ -229,8 +230,32 @@ pub struct AreaSprites {
     objects: HashMap<String, Vec<SpriteHandle>>,
     /// Where the pictures of those that give light burn.
     pub flames: Flames,
+    /// The light of the Caves' lava, in the smooth light only (the original
+    /// lights only the lava of the Nest and the Crypt): one small glow per
+    /// pillar of it.
+    pub lava_lights: Vec<Light>,
     /// Recolor tables the monsters here need: (table, TRN file).
     pub recolors: Recolors,
+}
+
+/// How far the light of one pillar of the Caves' lava reaches.
+const LAVA_RADIUS: u8 = 3;
+
+/// A glow on every pillar of `map` whose floor is lava in `sprites`.
+fn lava_lights(map: &Level, sprites: &LevelSprites) -> Vec<Light> {
+    if !sprites.has_lava() {
+        return Vec::new();
+    }
+    let size = GRID_SIZE as i32;
+    (0..size)
+        .flat_map(|y| (0..size).map(move |x| (x, y)))
+        .filter(|&at| map.pillar(at).is_some_and(|p| sprites.is_lava(p)))
+        .map(|(x, y)| Light {
+            at: Vec2::new(x as f32, y as f32),
+            radius: LAVA_RADIUS,
+            glow: Glow::Ground,
+        })
+        .collect()
 }
 
 impl AreaSprites {
@@ -258,6 +283,7 @@ impl AreaSprites {
         let map = &world.map.level;
         let level = LevelSprites::load(assets, (files, is_lava), map, renderer, gpu)?;
         let flames = sparks::find_flames(assets, world, &palette);
+        let lava_lights = lava_lights(map, &level);
         let (monsters, unique_recolors, recolors) =
             load_monsters(assets, world, renderer, gpu, first_recolor)?;
         // The three cows share one file: load each file only once.
@@ -288,6 +314,7 @@ impl AreaSprites {
             towners,
             monsters,
             unique_recolors,
+            lava_lights,
             objects,
             flames,
             recolors,
@@ -503,10 +530,12 @@ fn collect_hero(
 }
 
 /// The dungeon objects on squares the player has seen (they stay where
-/// they are, like the walls).
+/// they are, like the walls). In town, where all is known, every one.
 fn collect_objects(visible: &mut Vec<Standing>, world: &World, area: &AreaSprites) {
+    let town = world.area == Area::Town;
     for o in &world.objects {
-        if !world.vision.is_explored(o.square) && !world.vision.is_visible(o.square) {
+        let seen = world.vision.is_explored(o.square) || world.vision.is_visible(o.square);
+        if !town && !seen {
             continue;
         }
         let Some(frames) = area.objects.get(&o.data().file) else {
@@ -614,6 +643,84 @@ pub fn build_ui(
         let at = [center, ui_size.1 / 3.0];
         fonts.small.draw_centered(batch, text, at, TextColor::White);
     }
+    // Top left: the monster life bar is at the top middle, the FPS at the right.
+    if let Some(pit) = world.pit {
+        fonts
+            .small
+            .draw(batch, &pit_status(pit), [12.0, 12.0], TextColor::Gold);
+    }
+    let orb = d1_ui::ControlPanel::new(ui_size).life_orb_top();
+    draw_rested(batch, fonts, (world, alpha), orb);
+}
+
+/// What is left of Ogden's boost, on a small framed plate just above the life
+/// orb (`orb`: the middle of its top edge): the time, and a slim bar that
+/// empties. In the last minute the text breathes softly.
+fn draw_rested(
+    batch: &mut SpriteBatch,
+    fonts: &Fonts,
+    (world, alpha): (&World, f32),
+    orb: [f32; 2],
+) {
+    const EDGE: [u8; 4] = [104, 82, 44, 255];
+    const BRIGHT: [u8; 4] = [196, 160, 88, 255];
+    let left = world.player.stats.rested_ticks;
+    if left == 0 {
+        return;
+    }
+    let text = rested_line(left);
+    let font = &fonts.small;
+    let text_width = font.width(&text);
+    let strength = if left <= 60 * 20 {
+        let t = (world.ticks() as f32 + alpha) / 12.0;
+        0.6 + 0.4 * t.sin().abs()
+    } else {
+        1.0
+    };
+    // The plate: dark glass, a thin gold edge, brighter gold corners.
+    let (w, h) = (
+        (text_width + 16.0).round(),
+        (font.line_height() + 13.0).round(),
+    );
+    let (x, y) = ((orb[0] - w / 2.0).round(), (orb[1] - 6.0 - h).round());
+    batch.rect([x, y], [w, h], [10, 8, 6, 200]);
+    batch.rect([x, y], [w, 1.0], EDGE);
+    batch.rect([x, y + h - 1.0], [w, 1.0], EDGE);
+    batch.rect([x, y], [1.0, h], EDGE);
+    batch.rect([x + w - 1.0, y], [1.0, h], EDGE);
+    for (cx, cy) in [
+        (x, y),
+        (x + w - 2.0, y),
+        (x, y + h - 2.0),
+        (x + w - 2.0, y + h - 2.0),
+    ] {
+        batch.rect([cx, cy], [2.0, 2.0], BRIGHT);
+    }
+    font.draw_fading(batch, &text, [orb[0], y + 4.0], TextColor::Gold, strength);
+    // The bar under the text, as wide as the text.
+    let bar = [(orb[0] - text_width / 2.0).round(), y + h - 6.0];
+    let full = left as f32 / d1_core::rest::BOOST_TICKS as f32;
+    batch.rect(bar, [text_width, 2.0], [0, 0, 0, 180]);
+    let gold = (200.0 * strength) as u8;
+    let filled = (text_width * full).max(1.0).round();
+    batch.rect(bar, [filled, 2.0], [BRIGHT[0], BRIGHT[1], BRIGHT[2], gold]);
+}
+
+/// "WELL RESTED 9:42": what is left of Ogden's boost, `ticks` long.
+fn rested_line(ticks: u32) -> String {
+    let seconds = ticks.div_ceil(20);
+    format!("WELL RESTED  {}:{:02}", seconds / 60, seconds % 60)
+}
+
+/// The line at the top in the pit: the wave, or how long the rest lasts.
+pub fn pit_status(pit: Pit) -> String {
+    let (wave, seconds) = (pit.wave, pit.seconds_left());
+    match pit.rest {
+        0 => format!("WAVE {wave}"),
+        _ if wave == 0 => format!("THE FIRST WAVE COMES IN {seconds}"),
+        _ if pit.passage_open() => format!("WAVE {wave} BEATEN. THE WAY OUT IS OPEN: {seconds}"),
+        _ => format!("WAVE {wave} BEATEN. THE NEXT COMES IN {seconds}"),
+    }
 }
 
 #[cfg(test)]
@@ -621,6 +728,15 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    #[test]
+    fn the_pit_line_tells_the_wave_and_the_rest() {
+        let line = |wave, rest| pit_status(Pit { wave, rest });
+        assert_eq!(line(0, 160), "THE FIRST WAVE COMES IN 8");
+        assert_eq!(line(3, 0), "WAVE 3");
+        assert_eq!(line(3, 21), "WAVE 3 BEATEN. THE NEXT COMES IN 2");
+        assert_eq!(line(10, 600), "WAVE 10 BEATEN. THE WAY OUT IS OPEN: 30");
+    }
 
     #[test]
     fn the_area_name_fades_in_and_out() {
@@ -675,5 +791,15 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_rested_time_reads_as_minutes_and_seconds() {
+        assert_eq!(
+            rested_line(d1_core::rest::BOOST_TICKS),
+            "WELL RESTED  10:00"
+        );
+        assert_eq!(rested_line(59 * 20 + 1), "WELL RESTED  1:00");
+        assert_eq!(rested_line(1), "WELL RESTED  0:01");
     }
 }

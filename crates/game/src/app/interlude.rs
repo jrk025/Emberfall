@@ -35,8 +35,9 @@ const VIEW: [f32; 2] = [640.0, 480.0];
 pub(super) enum Job {
     /// The hero goes to another area.
     Travel(Area, Arrival),
-    /// A new game with a new hero of this class and name.
-    NewHero(Class, String, Difficulty),
+    /// A new game with a new hero of this class and name; `true`: a
+    /// hardcore one.
+    NewHero(Class, String, Difficulty, bool),
     /// On with the game saved in this file.
     Saved(String),
     /// A new game with the hero saved in this file.
@@ -165,7 +166,9 @@ impl App {
     fn do_job(&mut self, job: Job, event_loop: &ActiveEventLoop) -> bool {
         let done = match job {
             Job::Travel(area, arrival) => self.change_area(area, arrival),
-            Job::NewHero(class, name, difficulty) => self.start_game(class, name, difficulty),
+            Job::NewHero(class, name, difficulty, hardcore) => {
+                self.start_game(class, name, difficulty, hardcore)
+            }
             Job::Follow(place) => self.follow_to(*place),
             Job::Revive => self.revive_host(),
             Job::Saved(file) => return self.play_saved(file, App::load_hero_file),
@@ -271,10 +274,14 @@ impl App {
 
     /// How dark the game still is after a loading screen, 0 to 255.
     pub(super) fn darkness(&self) -> u8 {
-        self.appearing.map_or(0, |since| {
+        let appearing = self.appearing.map_or(0, |since| {
             let gone = since.elapsed().as_secs_f32() / GAME_FADE.as_secs_f32();
             ((1.0 - gone.min(1.0)) * 255.0) as u8
-        })
+        });
+        let resting = self.resting.map_or(0, |(since, _)| {
+            (super::rest_shade(since.elapsed().as_secs_f32()) * 255.0) as u8
+        });
+        appearing.max(resting)
     }
 }
 

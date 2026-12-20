@@ -24,6 +24,8 @@ pub enum Townsperson {
     Cow,
     /// The farmer of Hellfire's Tristram.
     Lester,
+    /// The zombie in the graveyard who leads into the pit (our own).
+    GraveKeeper,
 }
 
 impl Townsperson {
@@ -41,6 +43,7 @@ impl Townsperson {
             "Wirt" => Townsperson::Wirt,
             "Cow" => Townsperson::Cow,
             "Lester" => Townsperson::Lester,
+            "Grave" => Townsperson::GraveKeeper,
             _ => return None,
         })
     }
@@ -59,6 +62,7 @@ impl Townsperson {
             Townsperson::Wirt => "Wirt",
             Townsperson::Cow => "the cow",
             Townsperson::Lester => "Lester",
+            Townsperson::GraveKeeper => "the grave keeper",
         }
     }
 
@@ -74,7 +78,11 @@ impl Townsperson {
             Townsperson::Adria => "adria1",
             Townsperson::Gillian => "gillian1",
             Townsperson::Wirt => "wirt1",
-            Townsperson::WoundedMan | Townsperson::Cow | Townsperson::Lester => return None,
+            // (The grave keeper has no voice: his menu opens at once.)
+            Townsperson::WoundedMan
+            | Townsperson::Cow
+            | Townsperson::Lester
+            | Townsperson::GraveKeeper => return None,
         })
     }
 
@@ -136,7 +144,10 @@ impl Townsperson {
                 "wirt2", "wirt3", "wirt4", "wirt5", "wirt6", "wirt7", "wirt8", "wirt9", "wirt11",
                 "wirt12",
             ],
-            Townsperson::WoundedMan | Townsperson::Cow | Townsperson::Lester => &[],
+            Townsperson::WoundedMan
+            | Townsperson::Cow
+            | Townsperson::Lester
+            | Townsperson::GraveKeeper => &[],
         }
     }
 
@@ -147,7 +158,7 @@ impl Townsperson {
         use Townsperson as T;
         let step = quests.get(Q::BlackMushroom).step;
         let line = match (self, quest) {
-            (_, Q::Gharbad | Q::Zhar) | (T::Lester, _) => return None,
+            (_, Q::Gharbad | Q::Zhar) | (T::Lester | T::GraveKeeper, _) => return None,
             (who, Q::GraveMatters) => match who {
                 T::Griswold => "grave2",
                 T::Pepin => "grave3",
@@ -157,7 +168,7 @@ impl Townsperson {
                 T::Adria => "grave1",
                 T::Gillian => "grave8",
                 T::Wirt => "grave9",
-                T::WoundedMan | T::Cow | T::Lester => return None,
+                T::WoundedMan | T::Cow | T::Lester | T::GraveKeeper => return None,
             },
             // Nobody in town knows about Hellfire's others.
             (

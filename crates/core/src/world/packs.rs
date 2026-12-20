@@ -123,6 +123,38 @@ mod tests {
     }
 
     #[test]
+    fn our_own_uniques_drop_only_on_torment_and_inferno() {
+        use crate::difficulty::Difficulty;
+        use crate::item_data::item_tables;
+        for (difficulty, wanted) in [
+            (Difficulty::Hell, 0),
+            (Difficulty::Torment, 8),
+            (Difficulty::Inferno, 8),
+        ] {
+            let mut world = floor(12);
+            world.quests.difficulty = difficulty;
+            for _ in 0..300 {
+                let id = unique(&mut world, "bonehead_keenaxe", (20, 20));
+                world.kill_monster(id, true);
+                world.items.retain(|f| f.item.unique.is_some());
+            }
+            let tables = item_tables();
+            let ours: std::collections::HashSet<usize> = world
+                .items
+                .iter()
+                .filter_map(|f| f.item.unique.filter(|&u| tables.uniques[u].ember))
+                .collect();
+            // Each only once, and in time all eight of them.
+            assert_eq!(ours.len(), wanted, "{difficulty:?}");
+            let all = world
+                .items
+                .iter()
+                .filter(|f| f.item.unique.is_some_and(|u| tables.uniques[u].ember));
+            assert_eq!(all.count(), wanted, "{difficulty:?}: none twice");
+        }
+    }
+
+    #[test]
     fn a_unique_has_its_own_values() {
         let mut world = floor(2);
         let id = unique(&mut world, "bonehead_keenaxe", (20, 20));
@@ -146,9 +178,11 @@ mod tests {
         let keenaxe = unique_index("bonehead_keenaxe").unwrap();
         let kind = uniques()[keenaxe].kind_index();
         let plain = Monster::spawn(kind, (20, 20), &mut Rng::new(1));
-        for (difficulty, times, more) in
-            [(Difficulty::Nightmare, 3, 100), (Difficulty::Hell, 4, 200)]
-        {
+        for (difficulty, times, more) in [
+            (Difficulty::Nightmare, 3, 100),
+            (Difficulty::Hell, 4, 200),
+            (Difficulty::Inferno, 6, 400),
+        ] {
             let mut world = floor(2);
             world.quests.difficulty = difficulty;
             let boss = unique(&mut world, "bonehead_keenaxe", (20, 20));
@@ -175,7 +209,7 @@ mod tests {
             let one = world.add(plain);
             let resists = world.monsters.get(one).unwrap().resists();
             let data = plain.data();
-            let on_hell = difficulty == Difficulty::Hell;
+            let on_hell = difficulty >= Difficulty::Hell;
             assert_eq!(
                 resists,
                 if on_hell {

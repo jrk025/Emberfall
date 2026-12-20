@@ -171,6 +171,19 @@
         large: true,
         random_start: true,
     ),
+    // Our own: a zombie in the graveyard who leads into the pit (the
+    // monster's own standing animation). Keep his square in step with
+    // GRAVE_KEEPER in crates/core/src/world.rs.
+    (
+        name: "Grave Keeper",
+        square: (36, 27),
+        facing: South,
+        sprite: "monsters\\zombie\\zombien.cl2",
+        width: 128,
+        frames: 11,
+        ticks_per_frame: 4,
+        directional: true,
+    ),
     // Only in Hellfire's Tristram.
     (
         name: "Lester",

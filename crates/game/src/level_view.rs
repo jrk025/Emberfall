@@ -91,7 +91,7 @@ pub struct LevelSprites {
     /// One sprite per CEL frame number (counting from 1).
     cels: HashMap<usize, SpriteHandle>,
     /// Floor graphics of walkable pillars with only the part above the
-    /// floor diamond kept ("foliage", e.g. grass tips): drawn again in
+    /// floor diamond kept ("foliage", for example grass tips): drawn again in
     /// the second pass so they cover things standing behind them.
     foliage: HashMap<(usize, Side), SpriteHandle>,
     /// Bottom graphics of see-through walls that stay partly solid: (the
@@ -528,6 +528,9 @@ pub fn build(
 ) {
     let reach = sprites.max_height();
     let row_height = TILE_SIZE as f32;
+    // Floors and walls fit against each other (see `SpriteBatch::set_pieces`);
+    // what stands on them doesn't.
+    batch.set_pieces(true);
 
     // Pass 1: floors of walkable pillars (black ones need no drawing: the
     // screen starts black).
@@ -557,7 +560,7 @@ pub fn build(
     standing.sort_by_key(|s| draw_key(s.pillar));
     let mut next = 0;
     for pos in visible_pillars(view, reach) {
-        // Things on pillars we don't draw (e.g. outside the grid) that come
+        // Things on pillars we don't draw (for example outside the grid) that come
         // before this one in drawing order.
         while next < standing.len() && draw_key(standing[next].pillar) < draw_key(pos) {
             push_standing(batch, &standing[next], lighting.light);
@@ -651,10 +654,14 @@ pub fn build(
     for s in &standing[next..] {
         push_standing(batch, s, lighting.light);
     }
+    batch.set_pieces(false);
 }
 
+/// Adds what stands on the level; the level's pieces go on after it.
 fn push_standing(batch: &mut SpriteBatch, s: &Standing, light: Light) {
+    batch.set_pieces(false);
     batch.sprite(s.sprite, s.pos, light.standing(s));
+    batch.set_pieces(true);
 }
 
 /// The frame number if `entry` is a square-with-holes graphic.

@@ -134,6 +134,10 @@ impl World {
         world.missiles = saved.missiles;
         world.items = saved.items;
         world.objects = saved.objects;
+        // A town saved before there was a stash gets one.
+        if world.area == Area::Town {
+            world.add_stash();
+        }
         // Coming to a level for the first time is over.
         world.greeting = None;
         world.news = None;

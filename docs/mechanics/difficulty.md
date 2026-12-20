@@ -1,17 +1,23 @@
 # Difficulty
 
-A game is Normal, Nightmare or Hell. That is chosen when the game begins and
+A game is Normal, Nightmare, Hell, or one of our own two harder ones:
+Torment and Inferno. That is chosen when the game begins and
 never changes: the saved game remembers it, and loading goes on with it.
 
 ## Choosing
 
-* **Alone**: a new hero is asked after the name, a saved one after NEW GAME.
-  Anybody may try everything, as in DevilutionX. (The original's own menu
-  doesn't ask in single player.)
-* **With others**: whoever hosts the game chooses. Here, too, anybody may try
-  everything. (The original and DevilutionX want level 20 for Nightmare and
-  level 30 for Hell, of the host and of those who join. The owner of this
-  project didn't want that limit.)
+Our own rule, the same alone and with others (the host's hero counts): a
+hero may play Normal, and each harder difficulty once they have beaten Diablo
+on the one before it. A new hero has only Normal. Shut ones are silver in the
+list; marking one or pointing the mouse at it says why ("BEAT DIABLO ON
+NORMAL FIRST"), and it can't be chosen.
+
+When Diablo dies in a game played alone, the hero is saved at once, with
+everything they have, at the start of a new game in Tristram on the same
+difficulty, marked as having beaten it. After the ending movies, a framed
+window on a dark screen asks whether to go on to the next difficulty: GO ON
+starts it at once; NOT NOW goes to the main menu, and the next difficulty
+stays open for that hero. After Inferno there is nothing to go on to.
 
 A game saved before there was a choice is a Normal one. So is the first game of
 a hero brought over from the original.
@@ -20,15 +26,18 @@ a hero brought over from the original.
 
 They are the same kinds in the same places, only stronger:
 
-| | Nightmare | Hell |
-|---|---|---|
-| Life | 3 × + 100 points | 4 × + 200 points |
-| Damage (least and most) | 2 × (damage + 2) | 4 × damage + 6 |
-| Chance to hit | + 85 | + 120 |
-| Armor | + 50 | + 80 |
-| Level | + 15 | + 30 |
-| Experience | 2 × (exp + 1000) | 4 × (exp + 1000) |
-| Resistances | as on Normal | the kind's own ones for Hell |
+| | Nightmare | Hell | Torment (ours) | Inferno (ours) |
+|---|---|---|---|---|
+| Life | 3 × + 100 points | 4 × + 200 points | 5 × + 300 points | 6 × + 400 points |
+| Damage (least and most) | 2 × (damage + 2) | 4 × damage + 6 | 6 × damage + 10 | 8 × damage + 14 |
+| Chance to hit | + 85 | + 120 | + 150 | + 180 |
+| Armor | + 50 | + 80 | + 110 | + 140 |
+| Level | + 15 | + 30 | + 45 | + 60 |
+| Experience | 2 × (exp + 1000) | 4 × (exp + 1000) | 6 × (exp + 1000) | 8 × (exp + 1000) |
+| Resistances | as on Normal | the kind's own ones for Hell | as on Hell | as on Hell |
+
+Torment and Inferno are not in the original: they go on in the same steps as
+Nightmare and Hell. Saves of the original only ever hold the first three.
 
 * The level counts wherever a monster's level does: hitting, blocking, how hard
   it must be hit to flinch, regeneration, experience and what it can drop.
@@ -43,8 +52,8 @@ They are the same kinds in the same places, only stronger:
 
 ## Things
 
-* Gold: the amount is made as if the dungeon were 16 (Nightmare) or 32 (Hell)
-  levels deeper, up to the usual 5000 a pile.
+* Gold: the amount is made as if the dungeon were 16 (Nightmare), 32 (Hell),
+  48 (Torment) or 64 (Inferno) levels deeper, up to the usual 5000 a pile.
 * Monsters' random items: which kinds can drop follows the raised level, what
   they are made with (powers) the kind's plain level.
 * The fixed unique items (from quests and from monsters with one of their own,

@@ -3,7 +3,7 @@
 //!
 //! An [`Id`] is a slot number plus a *generation* counter. Removing an object
 //! bumps its slot's generation, so old IDs stop matching and `get` returns
-//! `None` instead of the new object in that slot (e.g. a missile must not
+//! `None` instead of the new object in that slot (for example a missile must not
 //! follow a new monster that took its dead target's slot).
 
 use std::fmt;
@@ -21,7 +21,7 @@ pub struct Id<T> {
     _type: PhantomData<fn() -> T>,
 }
 
-// Implemented by hand: `#[derive]` would wrongly require `T: Copy` etc.
+// Implemented by hand: `#[derive]` would wrongly require `T: Copy` and more.
 impl<T> Clone for Id<T> {
     fn clone(&self) -> Self {
         *self

@@ -26,7 +26,7 @@ pub struct Gpu {
     surface: Option<wgpu::Surface<'static>>,
     /// Size, format and presentation mode of the surface.
     pub config: wgpu::SurfaceConfiguration,
-    /// Name of the graphics card and driver backend, e.g. for the debug overlay.
+    /// Name of the graphics card and driver backend, for example for the debug overlay.
     pub adapter_name: String,
     /// Set when the surface should be reconfigured before the next frame.
     needs_reconfigure: bool,
@@ -44,7 +44,7 @@ pub struct Frame {
 
 impl Gpu {
     /// Connects to the GPU and sets up drawing into `target` (normally a
-    /// window, e.g. an `Arc<winit::window::Window>`) of the given size.
+    /// window, for example an `Arc<winit::window::Window>`) of the given size.
     pub fn new(
         target: impl Into<wgpu::SurfaceTarget<'static>>,
         width: u32,
@@ -189,7 +189,7 @@ impl Gpu {
     }
 
     /// Gets the next image to draw into. Returns `None` if this frame should
-    /// be skipped (e.g. the window is minimized); just try again next frame.
+    /// be skipped (for example the window is minimized); just try again next frame.
     pub fn begin_frame(&mut self) -> Option<Frame> {
         // Reconfigure only here, while no surface image is held: doing it
         // while an image is in use destroys that image.
@@ -199,7 +199,7 @@ impl Gpu {
         let texture = match self.surface.as_ref()?.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(texture) => texture,
             wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
-                // Still usable (e.g. the window is mid-resize): draw this
+                // Still usable (for example the window is mid-resize): draw this
                 // frame, reconfigure before the next one.
                 self.needs_reconfigure = true;
                 texture

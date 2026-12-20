@@ -1,6 +1,6 @@
 //! Golden tests: decode real sprites from `DIABDAT.MPQ`.
 //!
-//! Skipped when `assets/DIABDAT.MPQ` is missing, e.g. on CI. The expected
+//! Skipped when `assets/DIABDAT.MPQ` is missing, for example on CI. The expected
 //! widths and frame counts come from Diablo's monster and missile tables,
 //! not from our own code.
 
@@ -82,7 +82,7 @@ fn frames_of_different_widths_are_inferred_per_frame() {
     let Some(mut archive) = open_diabdat() else {
         return;
     };
-    // Item cursors: 179 frames of different sizes (e.g. 1x1 to 2x3 inventory cells).
+    // Item cursors: 179 frames of different sizes (for example 1x1 to 2x3 inventory cells).
     let sheet = sheet(&mut archive, "data\\inv\\objcurs.cel");
     assert_eq!(sheet.frame_count(0), 179);
     let mut widths: Vec<u32> = (0..179)

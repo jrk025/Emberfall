@@ -383,7 +383,8 @@ mod tests {
         let rng = &mut Rng::new(13);
         let mut others = Vec::new();
         for (i, unique) in item_tables().uniques.iter().enumerate() {
-            if unique.hellfire {
+            // Our own aren't in the original's files at all.
+            if unique.hellfire || unique.ember {
                 continue;
             }
             let item = Item::unique_item(i, rng);

@@ -50,6 +50,35 @@ impl World {
         })
     }
 
+    /// The lights of bolts, flames and portals, `alpha` (0–1) of the way
+    /// from the previous tick to the current one.
+    pub fn missile_lights(&self, alpha: f32) -> impl Iterator<Item = Light> + '_ {
+        self.missiles.iter().filter_map(move |m| {
+            let (radius, glow) = missile_light(m.kind)?;
+            Some(Light {
+                at: grid_position(m.interpolated_position(alpha)),
+                radius,
+                glow,
+            })
+        })
+    }
+
+    /// The flashes of lightning just cast, for the smooth light only (the
+    /// original has none): each new piece of a bolt lights the room blue
+    /// for a moment, and the flash shrinks to its own light within
+    /// [`FLASH_TICKS`] ticks.
+    pub fn flashes(&self) -> impl Iterator<Item = Light> + '_ {
+        self.missiles.iter().filter_map(|m| {
+            let young = matches!(m.kind, Kind::Lightning { .. } | Kind::LightningWall)
+                && m.age < FLASH_TICKS;
+            young.then(|| Light {
+                at: Vec2::new(m.square.0 as f32, m.square.1 as f32),
+                radius: flash_radius(m.age),
+                glow: Glow::Blue,
+            })
+        })
+    }
+
     /// Every light in the area, `alpha` (0–1) of the way from the previous
     /// tick to the current one.
     pub fn lights(&self, alpha: f32) -> Vec<Light> {
@@ -68,14 +97,7 @@ impl World {
             })
             .collect();
         // Bolts, flames and portals light up what is around them.
-        lights.extend(self.missiles.iter().filter_map(|m| {
-            let (radius, glow) = missile_light(m.kind)?;
-            Some(Light {
-                at: grid_position(m.interpolated_position(alpha)),
-                radius,
-                glow,
-            })
-        }));
+        lights.extend(self.missile_lights(alpha));
         // Unique monsters carry a small light while alive.
         let uniques = self.monsters.values();
         lights.extend(
@@ -138,10 +160,27 @@ fn glows(theme: Option<Theme>, pillar: u16) -> bool {
     }
 }
 
+/// For how many ticks a new piece of lightning flashes.
+const FLASH_TICKS: u32 = 3;
+/// How far a flash reaches when it starts.
+const FLASH_RADIUS: u8 = 9;
+
+/// How far a flash `age` ticks old reaches.
+fn flash_radius(age: u32) -> u8 {
+    let shrunk = age.min(u32::from(FLASH_RADIUS)) as u8 * 2;
+    FLASH_RADIUS.saturating_sub(shrunk).max(4)
+}
+
+/// The Cathedral in town, in pillars (left, top, right, bottom): its walls
+/// are so tall that lamps light them all the way up.
+pub const CATHEDRAL_WALLS: [f32; 4] = [16.0, 8.0, 31.0, 29.0];
+
 /// How far a hero's light reaches in town.
 const LANTERN_RADIUS: u8 = 6;
 /// Where lamps and windows give light in town, and how far.
-const TOWN_LAMPS: [((f32, f32), u8); 8] = [
+const TOWN_LAMPS: [((f32, f32), u8); 10] = [
+    ((21.0, 29.0), 8), // the torches on both sides of the Cathedral's door
+    ((28.0, 29.0), 8),
     ((62.0, 64.0), 8), // the smith's forge
     ((55.0, 80.0), 7), // Pepin's house
     ((55.0, 63.0), 8), // the tavern
@@ -191,4 +230,33 @@ fn missile_light(kind: Kind) -> Option<(u8, Glow)> {
         Kind::RedPortal => (10, Glow::Red),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{TOWN_FROM_BELOW, TOWN_STAIRS_DOWN};
+
+    #[test]
+    fn a_flash_shrinks_to_the_bolts_own_light() {
+        let radii: Vec<u8> = (0..FLASH_TICKS).map(flash_radius).collect();
+        assert_eq!(radii, [9, 7, 5]);
+        assert!(flash_radius(50) >= 4, "never smaller than the bolt's own");
+    }
+
+    #[test]
+    fn the_cathedral_door_has_light() {
+        let (left, top, right, bottom) = (16, 8, 31, 29);
+        assert_eq!(
+            CATHEDRAL_WALLS,
+            [left, top, right, bottom].map(|v| v as f32)
+        );
+        assert!((left..=right).contains(&TOWN_STAIRS_DOWN.0) && TOWN_STAIRS_DOWN.1 == bottom);
+        let near = |(x, y): GridPos| {
+            TOWN_LAMPS.iter().any(|&((lx, ly), radius)| {
+                (lx - x as f32).abs().max((ly - y as f32).abs()) < f32::from(radius) / 2.0
+            })
+        };
+        assert!(near(TOWN_STAIRS_DOWN) && near(TOWN_FROM_BELOW));
+    }
 }
