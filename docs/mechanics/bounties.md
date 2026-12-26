@@ -20,7 +20,7 @@ Not in the original game. Cain's menu has BOUNTIES, through the whole game.
   - an item: (300 + 100 × depth) × (10 + done) / 10 gold, four times that
     for a unique.
 - An item bounty is done while such an item lies in the inventory (not worn,
-  not on the belt). Cain takes the first one there and pays.
+  not on the belt). With several, Cain takes the cheapest one and pays.
 - When a bounty is done, "BOUNTY DONE: SEE CAIN" shows once for 6 seconds
   with the game's shrine sound, and the quest log says "DONE, SEE CAIN".
 - Done: Cain pays the gold if it fits in the inventory; otherwise nothing

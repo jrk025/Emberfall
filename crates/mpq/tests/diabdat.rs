@@ -135,3 +135,16 @@ fn missing_files_are_reported() {
         Err(d1_mpq::MpqError::FileNotFound(_))
     ));
 }
+
+#[test]
+fn a_padded_last_sector_is_cut_to_the_files_size() {
+    let hellfire = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/hellfire/hellfire.mpq");
+    if !hellfire.exists() {
+        eprintln!("skipped: no hellfire.mpq");
+        return;
+    }
+    let mut archive = Archive::open(hellfire).unwrap();
+    let size = archive.find("gendata\\logo.smk").unwrap().block.file_size;
+    let logo = archive.read_file("gendata\\logo.smk").unwrap();
+    assert_eq!(logo.len(), size as usize);
+}

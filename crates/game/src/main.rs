@@ -13,7 +13,9 @@ mod blood;
 mod blood_shapes;
 mod camera;
 mod chat;
+mod console_box;
 mod cursor;
+mod discord;
 mod echo;
 mod exp_text;
 mod files;
@@ -26,6 +28,7 @@ mod input;
 mod item_names;
 mod item_view;
 mod journal;
+mod keys;
 mod level_view;
 mod life_bars;
 mod missile_view;
@@ -37,6 +40,7 @@ mod speech_view;
 mod spell_view;
 mod stats;
 mod system;
+mod talk_marks;
 mod update;
 mod world_view;
 
@@ -44,7 +48,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use d1_render::layout::{ClassicScaling, DisplayMode};
+use d1_render::layout::DisplayMode;
 use winit::event_loop::{ControlFlow, EventLoop};
 
 use d1_core::character::{Class, MAX_LEVEL};
@@ -79,7 +83,6 @@ Display options count for this run only, over what the settings file has.
   --window WxH         window size (default 1280x720)
   --classic            classic 4:3 (640x480) instead of widescreen
   --widescreen         widescreen instead of classic 4:3
-  --smooth             smooth instead of integer scaling in classic mode
   --vsync, --no-vsync  turn VSync on or off
   --fps-cap N          limit the frame rate to N
   --walkers N          number of demo monsters roaming the town (default 0)
@@ -129,6 +132,7 @@ Display options count for this run only, over what the settings file has.
   --crash HOW          debug: crash at once, to see what is then told:
                        \"panic\", or \"hard\" as a faulty driver would
   --mute               no sound
+  --out-of-sight       the window opens outside the screen (for tests)
   --no-movies          leave out the movies
   --sound-log          debug: print every sound and music change
   --keep-mouse         debug: remember the mouse position when it leaves the
@@ -305,6 +309,7 @@ fn parse_args(args: impl IntoIterator<Item = String>, kept: &Settings) -> Result
     let mut by_boss = false;
     let mut crash = None;
     let mut mute = false;
+    let mut out_of_sight = false;
     let mut movies = true;
     let mut hellfire = None;
     let mut class = Class::Warrior;
@@ -335,7 +340,6 @@ fn parse_args(args: impl IntoIterator<Item = String>, kept: &Settings) -> Result
             "--window" => settings.windowed_size = parse_size(&value("--window")?)?,
             "--widescreen" => settings.display_mode = DisplayMode::Widescreen,
             "--classic" => settings.display_mode = DisplayMode::Classic,
-            "--smooth" => settings.classic_scaling = ClassicScaling::Smooth,
             "--vsync" => vsync = Some(true),
             "--no-vsync" => vsync = Some(false),
             "--fps-cap" => {
@@ -368,6 +372,7 @@ fn parse_args(args: impl IntoIterator<Item = String>, kept: &Settings) -> Result
             "--by-boss" => by_boss = true,
             "--crash" => crash = Some(parse_crash(&value("--crash")?)?),
             "--mute" => mute = true,
+            "--out-of-sight" => out_of_sight = true,
             "--no-movies" => movies = false,
             "--hellfire" => hellfire = Some(true),
             "--diablo" => hellfire = Some(false),
@@ -452,6 +457,7 @@ fn parse_args(args: impl IntoIterator<Item = String>, kept: &Settings) -> Result
         by_boss,
         // The benchmark runs silent.
         mute: mute || benchmarking,
+        out_of_sight,
         autocast,
         hover,
         sound_log,
@@ -516,8 +522,7 @@ fn main() -> ExitCode {
 
 /// Writes into the log what everything else depends on.
 fn say_what_runs() {
-    let version = env!("CARGO_PKG_VERSION");
-    log::info!("Emberfall v{version} on {}", system::version());
+    log::info!("{} on {}", console_box::TITLE, system::version());
     if let Ok(exe) = std::env::current_exe() {
         log::info!("Started as {}", exe.display());
     }
@@ -612,7 +617,6 @@ mod tests {
             "--size",
             "2560x1440",
             "--classic",
-            "--smooth",
             "--fps-cap",
             "144",
             "--walkers",
@@ -622,7 +626,6 @@ mod tests {
         assert_eq!(o.settings.fullscreen_kind, WindowMode::Exclusive);
         assert_eq!(o.settings.fullscreen_size, (2560, 1440));
         assert_eq!(o.settings.display_mode, DisplayMode::Classic);
-        assert_eq!(o.settings.classic_scaling, ClassicScaling::Smooth);
         assert_eq!(o.settings.fps_cap, Some(144));
         assert_eq!(o.walkers, 50);
         let o = run(&["--level", "7", "--seed", "0xd1ab"]);

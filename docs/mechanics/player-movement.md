@@ -33,6 +33,10 @@ Logic runs at 20 ticks per second.
   per tick from the old square to the new one. Because a West/East step
   covers 64 screen pixels and the others 32–36, sideways walking *looks*
   faster; that's how Diablo is.
+* **In town (ours):** with FAST TOWN WALK (off at first) one square takes 5
+  ticks there (Hellfire's jog takes 4). All 8 frames are shown, spread over
+  the ticks, and the legs move until the feet stop. The footsteps are heard
+  (Hellfire's jog is silent). With friends, the host's setting counts for everybody.
 * **Standing:** the stand animation loops, each frame shown for 4 ticks.
   In town the Warrior's stand animation has 20 frames; in the dungeon 10.
 * Town and dungeon use different stand/walk animations (relaxed in town,

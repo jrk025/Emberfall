@@ -8,6 +8,9 @@ use d1_ui::{GameMenu, Menu, view_corner};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::KeyCode;
 
+use crate::input::Action;
+use crate::keys;
+
 use super::interlude::Job;
 use super::keeping::cannot_save;
 use super::{App, apply_window_mode};
@@ -54,6 +57,7 @@ impl App {
         };
         Values {
             can_restart: self.party.as_ref().map(|_| self.dead),
+            classic: self.classic.is_some(),
             can_save: self.options.saves.is_some()
                 && self.party.is_none()
                 && self.world.can_be_saved()
@@ -64,12 +68,27 @@ impl App {
             voices: volume(Channel::Voices),
             footsteps: self.play.footsteps,
             echo: self.play.echo,
-            loading_screens: self.play.loading_screens,
             animations: self.play.animations,
             monster_life: self.play.monster_life,
             exp_text: self.play.exp_text,
             compare_items: self.play.compare_items,
             move_windows: self.play.move_windows,
+            talk_marks: self.play.talk_marks,
+            speedrun_clock: self.play.speedrun_clock,
+            plain_names: self.play.plain_names,
+            pause_away: self.play.pause_away,
+            unique_sound: self.play.unique_sound,
+            auto_gold: self.play.auto_gold,
+            exp_bar: self.play.exp_bar,
+            fast_town: self.play.fast_town,
+            belt_refill: self.play.belt_refill,
+            discord: self.play.discord,
+            keys: (keys::listed().into_iter().zip(keys::names(&self.play.keys)))
+                .map(|((action, name), key)| match action {
+                    Action::ToggleHeroStats if self.classic.is_some() => Default::default(),
+                    _ => (name, key),
+                })
+                .collect(),
             show_fps: s.show_fps,
             gamma: s.gamma,
             smooth_light: s.smooth_light,
@@ -94,16 +113,31 @@ impl App {
     pub(super) fn use_game_menu_key(
         &mut self,
         key: KeyCode,
+        text: Option<&str>,
         repeat: bool,
         event_loop: &ActiveEventLoop,
     ) {
-        let Some(menu) = &self.game_menu else {
-            let ends = matches!(key, KeyCode::KeyP | KeyCode::Pause | KeyCode::Escape);
+        let Some(menu) = &mut self.game_menu else {
+            let pause = self.input.action_of(key) == Some(Action::Pause);
+            let ends = pause || key == KeyCode::Escape;
             if ends && !repeat {
                 self.paused = false;
             }
             return;
         };
+        if let Some(row) = menu.waits_for_key() {
+            let name = keys::name_of(key, text);
+            if repeat || name.is_none() && key != KeyCode::Escape {
+                return; // can't be chosen: still waiting
+            }
+            menu.stop_waiting();
+            if let (Some(name), Some((action, _))) = (name, keys::listed().get(row)) {
+                keys::change(&mut self.play.keys, *action, key, name);
+                self.input.set_keys(&self.play.keys);
+            }
+            self.menu_sound("menu_select");
+            return;
+        }
         let key = match key {
             KeyCode::ArrowUp => GameMenuKey::Up,
             KeyCode::ArrowDown => GameMenuKey::Down,
@@ -113,8 +147,8 @@ impl App {
             KeyCode::Escape if !repeat => GameMenuKey::Escape,
             _ => return,
         };
-        let values = self.menu_values();
         let mut menu = menu.clone();
+        let values = self.menu_values();
         let event = menu.key(key, &values);
         self.game_menu = Some(menu);
         self.handle_game_menu_event(event, event_loop);
@@ -216,12 +250,25 @@ impl App {
             }
             Choice::Footsteps => self.play.footsteps = !self.play.footsteps,
             Choice::Echo => self.play.echo = !self.play.echo,
-            Choice::LoadingScreens => self.play.loading_screens = !self.play.loading_screens,
             Choice::Animations => self.play.animations = !self.play.animations,
             Choice::MonsterLife => self.play.monster_life = !self.play.monster_life,
             Choice::ExpText => self.play.exp_text = !self.play.exp_text,
             Choice::CompareItems => self.play.compare_items = !self.play.compare_items,
             Choice::MoveWindows => self.play.move_windows = !self.play.move_windows,
+            Choice::TalkMarks => self.play.talk_marks = !self.play.talk_marks,
+            Choice::SpeedrunClock => self.play.speedrun_clock = !self.play.speedrun_clock,
+            Choice::PlainNames => self.play.plain_names = !self.play.plain_names,
+            Choice::PauseAway => self.play.pause_away = !self.play.pause_away,
+            Choice::AutoGold => self.play.auto_gold = !self.play.auto_gold,
+            Choice::ExpBar => self.play.exp_bar = !self.play.exp_bar,
+            Choice::FastTown => self.play.fast_town = !self.play.fast_town,
+            Choice::BeltRefill => self.play.belt_refill = !self.play.belt_refill,
+            Choice::Discord => self.play.discord = !self.play.discord,
+            Choice::ResetKeys => {
+                self.play.keys.clear();
+                self.input.set_keys(&[]);
+            }
+            Choice::UniqueSound => self.play.unique_sound = !self.play.unique_sound,
             Choice::ShowFps => s.show_fps = !s.show_fps,
             Choice::Light => s.smooth_light = !s.smooth_light,
             Choice::Flicker => s.flicker = !s.flicker,
@@ -245,6 +292,7 @@ impl App {
             Choice::Zoom => s.step_world_zoom(forward),
             // The menu turns its pages itself, and sliders slide.
             Choice::Options
+            | Choice::Key(_)
             | Choice::Music
             | Choice::Sound
             | Choice::Voices

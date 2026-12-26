@@ -118,6 +118,7 @@ fn game_of(world: &World) -> SavedGame {
     let mut shops = Shops::new();
     shops.restock(&world.player.stats, &mut dice);
     SavedGame {
+        classic: false,
         version: VERSION,
         seed: SEED,
         hero: world.player.stats.clone(),

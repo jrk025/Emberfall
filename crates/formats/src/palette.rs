@@ -87,6 +87,15 @@ impl Translation {
         Ok(Translation { map })
     }
 
+    /// The table of a kind of monster: there 255 means black (0), not the white
+    /// of the palette.
+    pub fn for_monster_kind(mut self) -> Translation {
+        for to in self.map.iter_mut().filter(|to| **to == 255) {
+            *to = 0;
+        }
+        self
+    }
+
     /// Returns a copy of `image` with every index translated.
     pub fn apply(&self, image: &IndexedImage) -> IndexedImage {
         IndexedImage {
@@ -111,6 +120,14 @@ mod tests {
         assert_eq!(palette.colors[0], [0, 1, 2]);
         assert_eq!(palette.colors[1], [3, 4, 5]);
         assert!(Palette::parse(&bytes[..767]).is_err());
+    }
+
+    #[test]
+    fn white_in_the_table_of_a_monster_kind_means_black() {
+        let mut map = [7u8; 256];
+        map[239] = 255; // A skeleton's shield.
+        let map = Translation { map }.for_monster_kind().map;
+        assert_eq!((map[239], map[238]), (0, 7));
     }
 
     #[test]

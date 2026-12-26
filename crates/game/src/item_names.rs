@@ -1,6 +1,8 @@
 //! While Alt is held: the names of the items on the ground, over the items.
 //! A click on a name picks the item up.
 
+use d1_core::item::Quality;
+use d1_core::item_data::ItemKind;
 use d1_core::level::pillar_center;
 use d1_core::math::Vec2;
 use d1_core::world::{Area, World};
@@ -43,11 +45,20 @@ pub fn collect(
     font: &Font,
     place: impl Fn(Vec2) -> (f32, f32),
     ui_size: (f32, f32),
+    plain: bool,
 ) -> Vec<ItemName> {
     let hero = &world.player.stats;
     let mut names = Vec::new();
     for (index, floor) in world.items.iter().enumerate() {
         if world.area != Area::Town && !world.vision.is_visible(floor.square) {
+            continue;
+        }
+        // Without plain names: only magic and better, gold, potions and scrolls.
+        let item = &floor.item;
+        if !plain
+            && item.quality == Quality::Normal
+            && !matches!(item.kind(), ItemKind::Misc | ItemKind::Gold)
+        {
             continue;
         }
         let feet = pillar_center(floor.square);

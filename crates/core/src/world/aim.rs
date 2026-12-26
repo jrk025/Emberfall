@@ -119,7 +119,8 @@ impl World {
         let people = self.towners.iter().map(|t| t.data.square).enumerate();
         let items = self.items.iter().map(|i| i.square).enumerate();
         let objects = self.objects.iter().enumerate();
-        let usable = objects.filter(|(_, o)| o.can_use() && at_hand(o.square) && seen(o.square));
+        let usable =
+            objects.filter(|(_, o)| o.can_use() && at_hand(o.square) && self.sees_object(o.square));
         let (open_doors, things): (Vec<_>, Vec<_>) =
             usable.partition(|(_, o)| matches!(o.what, What::Door(d) if d.open));
         let things = things

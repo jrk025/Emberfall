@@ -655,6 +655,7 @@ pub struct Character {
     /// Mana Shield is up: damage comes off mana first.
     pub mana_shield: bool,
     /// How many more blows Hellfire's Reflect gives back.
+    #[serde(default)] // not in our saves from before Hellfire
     pub reflections: i32,
     /// The monsters killed in this game, by type.
     #[serde(default)]
@@ -1125,6 +1126,16 @@ impl Character {
         (self.level < MAX_LEVEL).then(|| EXP_TABLE[self.level as usize])
     }
 
+    /// How far the hero is from this level to the next, 0 to 1 (1 at the
+    /// highest level).
+    pub fn level_progress(&self) -> f32 {
+        let Some(next) = self.next_level_exp() else {
+            return 1.0;
+        };
+        let start = EXP_TABLE[self.level as usize - 1];
+        self.exp.saturating_sub(start) as f32 / (next - start) as f32
+    }
+
     /// Experience for killing a level `monster_level` monster worth
     /// `monster_exp`: more for tougher monsters, less for weaker ones.
     pub fn exp_for_kill(&self, monster_level: i32, monster_exp: i32) -> u32 {
@@ -1255,6 +1266,9 @@ mod tests {
         w.rise_to(30);
         assert_eq!((w.level, w.stat_points), (30, 0));
         assert_eq!(w.exp, EXP_TABLE[29]);
+        assert_eq!(w.level_progress(), 0.0);
+        w.exp = (EXP_TABLE[29] + EXP_TABLE[30]) / 2;
+        assert!((w.level_progress() - 0.5).abs() < 0.001);
         assert_eq!(w.life, w.max_life);
         for stat in Stat::ALL {
             assert!(w.stat(stat) >= before.stat(stat) + 20, "{stat:?}");
@@ -1286,6 +1300,20 @@ mod tests {
         );
         assert!(w.inventory.belt(0).is_none(), "the potion is gone");
         assert!(!w.drink_from_belt(0, &mut rng), "an empty slot");
+        // Only the same kind comes from the pack into the empty slot.
+        let healing = known("potion_of_healing");
+        w.inventory.refill_belt(0, healing.base);
+        assert!(w.inventory.belt(0).is_none(), "none in the pack");
+        for id in ["potion_of_mana", "potion_of_healing"] {
+            assert!(w.inventory.auto_place(known(id)).is_ok());
+        }
+        let packed = w.inventory.grid().len();
+        w.inventory.refill_belt(0, healing.base);
+        assert_eq!(w.inventory.belt(0).map(|i| i.base), Some(healing.base));
+        assert_eq!(w.inventory.grid().len(), packed - 1);
+        w.inventory.refill_belt(0, known("potion_of_mana").base);
+        assert_eq!(w.inventory.grid().len(), packed - 1, "a full slot stays");
+        w.inventory.take_from_belt(0);
         w.take_damage(max / 2);
         assert!(w.drink(&known("potion_of_full_healing"), &mut rng));
         assert_eq!(w.life, w.max_life);
@@ -1309,6 +1337,7 @@ mod tests {
         assert_eq!(w.block_chance(false), 50);
         assert_eq!(w.damage_bonus(), 0);
         assert_eq!(w.next_level_exp(), Some(2000));
+        assert_eq!(w.level_progress(), 0.0);
     }
 
     #[test]

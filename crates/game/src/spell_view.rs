@@ -4,9 +4,10 @@
 use d1_core::character::{Character, POINT};
 use d1_core::spell::{Source, Spell};
 
-/// What the info box says about the current spell.
-pub fn description(hero: &Character, current: Option<(Spell, Source)>) -> Vec<String> {
-    let mut lines = vec!["CHOOSE A SPELL".to_string(), "KEY: S".to_string()];
+/// What the info box says about the current spell. `key`: what the key of the
+/// spell list is called.
+pub fn description(hero: &Character, current: Option<(Spell, Source)>, key: &str) -> Vec<String> {
+    let mut lines = vec!["CHOOSE A SPELL".to_string(), format!("KEY: {key}")];
     let Some((spell, source)) = current else {
         return lines;
     };

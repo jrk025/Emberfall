@@ -23,6 +23,37 @@ impl World {
         let hero = self.player.square();
         for square in self.squares_around(hero, missing) {
             let kind = self.kinds[self.rng.below(self.kinds.len() as u32) as usize];
+            self.add_awake(kind, square);
+        }
+    }
+
+    /// Debug: puts up to `count` monsters of `kind` on the free squares
+    /// nearest to the hero. Returns how many came.
+    pub fn call_monsters(&mut self, kind: usize, count: usize) -> usize {
+        if !self.kinds.contains(&kind) {
+            self.kinds.push(kind);
+        }
+        let squares = self.squares_around(self.player.square(), count);
+        for &square in &squares {
+            self.add_awake(kind, square);
+        }
+        squares.len()
+    }
+
+    /// Debug: every monster dies by the hero's hand. Returns how many.
+    pub fn kill_monsters(&mut self) -> usize {
+        let living = self.monsters.iter().filter(|(_, m)| m.is_alive());
+        let living: Vec<_> = living.map(|(id, _)| id).collect();
+        for &id in &living {
+            self.level_up |= self.kill_monster(id, true);
+        }
+        living.len()
+    }
+
+    /// A monster of `kind` on `square` that has seen the hero.
+    fn add_awake(&mut self, kind: usize, square: GridPos) {
+        let hero = self.player.square();
+        {
             let mut monster = Monster::spawn(kind, square, &mut self.rng);
             monster.alert = u8::MAX;
             monster.last_seen = hero;

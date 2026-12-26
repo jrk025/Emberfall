@@ -20,7 +20,7 @@ gilrs = "0.11"
 log.workspace = true
 ron = "0.12.3"
 serde = { version = "1.0.230", features = ["derive"] }
-winit = "0.30.13"
+winit = { version = "0.30.13", features = ["serde"] }
 
 [dev-dependencies]
 d1-mpq.workspace = true

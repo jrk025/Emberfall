@@ -2,11 +2,16 @@
 
 ## Keyboard and mouse
 
+These are the usual keys. The panels, map, pause, picture, volume, spell and
+belt keys can be changed in the settings (KEYS).
+
 | Key (game) | Action |
 |-----|--------|
 | Left click / hold | Walk there |
 | Left click / hold on a monster | Walk up and attack it |
 | Shift + left click | Attack in place, toward the cursor |
+| Shift + left click on an item, with the stash open | Move it to the stash, or back to the inventory |
+| Shift + left click in a shop's list of things to sell | Sell it without asking |
 | Left click on a townsperson | Walk up and talk |
 | Left click on an item on the ground | Walk there and pick it up |
 | Left click on an object | Walk up and use it (open a chest or door, break a barrel, use a shrine, pull a lever, read a book) |
@@ -29,6 +34,7 @@
 | Click the spell icon | Choose a spell (Shift + click: no spell) |
 | Arrows, Page Up / Down, Enter, Esc | In a shop: move, choose, go back |
 | Esc | Close the shop, dialogue or panel (otherwise: open the menu with the options, new game and quit) |
+| The key left of 1 (0 on a Hungarian keyboard, ` on an English one) | Console: opens over the top half of the screen, to type commands and try things out (see below); the same key or Esc closes it |
 | P | Pause |
 | Arrows, Enter, Esc, mouse | In the menu: move, change a setting, choose, go back |
 | Tab | Automap on/off (dungeon only, like Diablo) |
@@ -39,6 +45,62 @@
 | F | Frames per second on/off |
 | + / - | Zoom the automap while it's shown; otherwise 100 more / fewer demo monsters |
 | Page Down / Page Up | Jump one level down / up (debug) |
+
+## Console
+
+For trying things out. Type `emb_commands 1` first: until then most commands
+do nothing. Those that change the game don't work while others play along. Up
+and Down bring back earlier commands, Page Up / Down and the mouse wheel
+scroll.
+
+The top line of the box tells the game's version and its build number.
+
+It also shows, with the time, what happens in the game (hits, deaths, drops,
+experience, gold, quests: green) and what goes into the log file (grey,
+warnings yellow, errors red). `log 0` hides the green lines. They are only in
+the console, not in the log file.
+
+Names can be written in part: `item grand` finds The Grandfather.
+
+| Command | What it does |
+|-----|--------|
+| `emb_commands 1` | Turns the commands on (0: off) |
+| `help [word]` | All commands, or those with this word |
+| `cls` | Empties the console |
+| `log 0` | Hides what happens in the game here (1: shows it) |
+| **HERO** | |
+| `god` | Nothing can hurt the hero (again: off) |
+| `heal` | Full life and mana |
+| `level 20` | Raises the hero to this level |
+| `exp 5000` | More experience |
+| `points 10` | More stat points to spend |
+| `stat strength 100` | Sets strength, magic, dexterity or vitality |
+| `spell fireball 5` | Teaches a spell; spell all 5 teaches every one |
+| `gold 5000` | More gold in the pack |
+| `item grandfather` | Puts an item with this name on the ground |
+| `gear` | Puts some of the best unique items on |
+| `repair` | Repairs, recharges and identifies everything |
+| **WORLD** | |
+| `goto 5` | To this level; also town, leoric, bone, water, lazarus |
+| `tp 40 52` | To this square of the level |
+| `where` | The level, the square and the game's seed |
+| `boss` | Next to Diablo or the first boss of this level |
+| `spawn skeleton 5` | Monsters with this name around the hero |
+| `monsters` | Counts the monsters on this level |
+| `kill` | All monsters die, with what they give |
+| `clear` | Takes all monsters away |
+| `freeze` | The monsters stand still (again: off) |
+| `doors` | Opens every door |
+| `map` | Shows the whole map of this level |
+| `quest butcher done` | Sets a quest to start or done; quests lists them |
+| **ENGINE** | |
+| `speed 50` | How fast the game runs, in percent (100: normal) |
+| `overlay` | Frame times and engine numbers (again: off) |
+| `fps` | Frames per second (again: off) |
+| `sounds` | Logs every sound (again: off) |
+| `camera` | Free camera, moved with the arrows (again: off) |
+
+What the commands change is saved with the hero.
 
 ## Gamepad
 

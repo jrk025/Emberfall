@@ -38,6 +38,8 @@ const ART_BACKGROUND: u8 = 250;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MainLine {
     SinglePlayer,
+    /// Like the original, without what is ours.
+    Classic,
     MultiPlayer,
     /// Diablo instead of Hellfire, or the other way around.
     OtherGame,
@@ -48,8 +50,9 @@ enum MainLine {
 }
 
 impl MainLine {
-    const ALL: [MainLine; 7] = [
+    const ALL: [MainLine; 8] = [
         MainLine::SinglePlayer,
+        MainLine::Classic,
         MainLine::MultiPlayer,
         MainLine::OtherGame,
         MainLine::Options,
@@ -61,6 +64,7 @@ impl MainLine {
     fn text(self, hellfire: bool) -> &'static str {
         match self {
             MainLine::SinglePlayer => "SINGLE PLAYER",
+            MainLine::Classic => "SINGLE PLAYER (CLASSIC)",
             MainLine::MultiPlayer => "MULTI PLAYER",
             MainLine::OtherGame if hellfire => "PLAY DIABLO",
             MainLine::OtherGame => "PLAY HELLFIRE",
@@ -72,10 +76,18 @@ impl MainLine {
         }
     }
 }
+/// The lines that begin a game.
+const PLAY_LINES: [MainLine; 3] = [
+    MainLine::SinglePlayer,
+    MainLine::Classic,
+    MainLine::MultiPlayer,
+];
 /// The main menu's first line; the others follow one height apart.
-const MAIN_LINE: Rect = Rect(64.0, 192.0, 510.0, 43.0);
-/// Line height when there is one line more than in the original.
-const MORE_LINES_HEIGHT: f32 = 37.0;
+const MAIN_LINE: Rect = Rect(64.0, 192.0, 510.0, 37.0);
+/// Line height when both games are there, which makes one line more.
+const MORE_LINES_HEIGHT: f32 = 32.0;
+/// Lines this high have the big pentagrams beside them.
+const BIG_MARKS_HEIGHT: f32 = 40.0;
 /// Hellfire's title screen: number of frames stacked in its picture.
 const HELLFIRE_TITLE: &str = "ui_art\\hf_logo1.pcx";
 const HELLFIRE_PICTURES: u32 = 16;
@@ -342,6 +354,10 @@ pub struct Menu {
     name: String,
     /// The player wants to play with others.
     together: bool,
+    /// The player wants the game without what is ours.
+    classic: bool,
+    /// The heroes who play that.
+    classics: Vec<SavedHero>,
     /// The address of the game to join.
     address: String,
     /// The games found on the home network, and the marked line. The line
@@ -385,6 +401,8 @@ impl Menu {
             rule_line: RULE_LINES,
             name: String::new(),
             together: false,
+            classic: false,
+            classics: Vec::new(),
             address: String::new(),
             found: Vec::new(),
             found_line: 0,
@@ -436,6 +454,25 @@ impl Menu {
         }
     }
 
+    /// The heroes of classic games, who are in no other list.
+    pub fn set_classics(&mut self, classics: Vec<SavedHero>) {
+        self.classics = classics;
+    }
+
+    /// Says whether the game to begin is a classic one. A menu that begins
+    /// with the heroes shows those.
+    pub fn set_classic(&mut self, classic: bool) {
+        self.classic = classic;
+        if matches!(self.screen, Screen::Heroes | Screen::Class) {
+            self.screen = self.single_player();
+        }
+    }
+
+    /// The game to begin is a classic one: without what is ours.
+    pub fn classic(&self) -> bool {
+        self.classic
+    }
+
     /// Can Hellfire be played: it is played now, or its files are there?
     fn has_hellfire(&self) -> bool {
         self.hellfire || self.other_game
@@ -451,6 +488,12 @@ impl Menu {
         let mut lines = MainLine::ALL.to_vec();
         lines.retain(|&line| line != MainLine::OtherGame || self.other_game);
         lines
+    }
+
+    /// The marked one is one of `lines`.
+    fn main_line_is(&self, lines: &[MainLine]) -> bool {
+        let marked = self.main_lines()[self.line];
+        lines.contains(&marked)
     }
 
     /// Where the first of them is.
@@ -477,6 +520,8 @@ impl Menu {
     fn heroes(&self) -> &[SavedHero] {
         if self.together {
             &self.friends
+        } else if self.classic {
+            &self.classics
         } else {
             &self.alone
         }
@@ -580,7 +625,8 @@ impl Menu {
     }
 
     fn heroes_mut(&mut self) -> impl Iterator<Item = &mut SavedHero> {
-        self.alone.iter_mut().chain(&mut self.friends)
+        let alone = self.alone.iter_mut().chain(&mut self.classics);
+        alone.chain(&mut self.friends)
     }
 
     /// Scrolls `lines` by.
@@ -926,8 +972,9 @@ impl Menu {
                 };
             }
             Screen::Title | Screen::Credits => self.open(Screen::Main),
-            Screen::Main if self.line < 2 => {
-                self.together = self.line == 1;
+            Screen::Main if self.main_line_is(&PLAY_LINES) => {
+                self.together = self.main_line_is(&[MainLine::MultiPlayer]);
+                self.classic = self.main_line_is(&[MainLine::Classic]);
                 self.hardcore = false;
                 self.class = 0;
                 self.mark_hero(0);
@@ -959,6 +1006,9 @@ impl Menu {
                     if first {
                         return MenuEvent::Load(file);
                     }
+                    if self.classic {
+                        return self.begin_classic();
+                    }
                     self.ask_how_hard();
                     return MenuEvent::Chosen;
                 }
@@ -984,6 +1034,9 @@ impl Menu {
                 let name = self.name.trim();
                 if name.is_empty() {
                     return MenuEvent::Nothing;
+                }
+                if self.classic {
+                    return self.begin_classic();
                 }
                 self.answer = 0;
                 self.open(if self.together {
@@ -1095,6 +1148,14 @@ impl Menu {
         }
     }
 
+    /// Starts a new classic game. As in the original alone, it is always
+    /// normal, and there are no rules to pick.
+    fn begin_classic(&mut self) -> MenuEvent {
+        self.difficulty = 0;
+        self.rules = Rules::default();
+        self.begin()
+    }
+
     /// Goes back a screen. The main menu marks "exit" first.
     fn back(&mut self) -> MenuEvent {
         match self.screen {
@@ -1199,7 +1260,7 @@ pub struct MenuArt {
     heading: MenuFont,
     button: MenuFont,
     /// Size 42, gold.
-    main_line: MenuFont,
+    launcher_line: MenuFont,
 }
 
 impl MenuArt {
@@ -1296,7 +1357,7 @@ impl MenuArt {
             copyright,
             heading: font(MenuFontSize::Size30, MenuColor::Silver)?,
             button: font(MenuFontSize::Size30, MenuColor::Gold)?,
-            main_line: font(MenuFontSize::Size42, MenuColor::Gold)?,
+            launcher_line: font(MenuFontSize::Size42, MenuColor::Gold)?,
         })
     }
 
@@ -1352,7 +1413,7 @@ impl MenuArt {
                         self.draw_markers(batch, line, turn);
                     }
                     let middle = [line.0 + line.2 / 2.0, line.1];
-                    self.main_line.draw_centered(batch, text, middle);
+                    self.button.draw_centered(batch, text, middle);
                 }
                 self.draw_version(batch, menu);
             }
@@ -1393,7 +1454,7 @@ impl MenuArt {
             }
             let middle = [center, line.1];
             if open {
-                self.main_line.draw_centered(batch, text, middle);
+                self.launcher_line.draw_centered(batch, text, middle);
             } else {
                 self.heading
                     .draw_centered(batch, text, [center, line.1 + 6.0]);
@@ -1436,7 +1497,7 @@ impl MenuArt {
 
     /// Pentagrams at both ends of `line`.
     fn draw_markers(&self, batch: &mut SpriteBatch, line: Rect, turn: usize) {
-        let pictures = &self.markers[usize::from(line.3 >= MORE_LINES_HEIGHT)];
+        let pictures = &self.markers[usize::from(line.3 >= BIG_MARKS_HEIGHT)];
         let Some(&picture) = pictures.get(turn % pictures.len().max(1)) else {
             return;
         };
@@ -1496,6 +1557,8 @@ impl MenuArt {
     fn draw_saved_heroes(&self, batch: &mut SpriteBatch, menu: &Menu, turn: usize) {
         let title = if menu.together {
             "MULTI PLAYER HEROES"
+        } else if menu.classic {
+            "CLASSIC HEROES"
         } else {
             "SINGLE PLAYER HEROES"
         };
@@ -2012,10 +2075,38 @@ mod tests {
     }
 
     #[test]
-    fn options_open_over_the_menu() {
+    fn a_classic_game_begins_after_the_name() {
         let mut menu = Menu::new(Vec::new());
         menu.key(MenuKey::Down);
-        menu.key(MenuKey::Down);
+        menu.key(MenuKey::Enter);
+        assert!(menu.classic());
+        menu.key(MenuKey::Enter);
+        menu.key(MenuKey::Type('A'));
+        let start = MenuEvent::Start(Class::Warrior, "A".into(), Difficulty::Normal, false);
+        assert_eq!(menu.key(MenuKey::Enter), start);
+        // The line above it is the game with all of ours, and other heroes.
+        let mut menu = Menu::new(heroes(1));
+        menu.set_classics(heroes(2));
+        menu.key(MenuKey::Enter);
+        assert!(!menu.classic());
+        assert_eq!(menu.heroes().len(), 1);
+        menu.key(MenuKey::Escape);
+        menu.line = 1;
+        menu.key(MenuKey::Enter);
+        assert_eq!(menu.heroes().len(), 2);
+        // "New game" of a classic game opens their list.
+        let mut menu = Menu::new_game(Vec::new());
+        menu.set_classics(heroes(2));
+        menu.set_classic(true);
+        assert_eq!(menu.screen(), Screen::Heroes);
+    }
+
+    #[test]
+    fn options_open_over_the_menu() {
+        let mut menu = Menu::new(Vec::new());
+        for _ in 0..3 {
+            menu.key(MenuKey::Down);
+        }
         assert_eq!(menu.key(MenuKey::Enter), MenuEvent::Options);
         assert_eq!(menu.screen(), Screen::Main);
         assert_eq!(Menu::new_game(Vec::new()).screen(), Screen::Class);
@@ -2024,7 +2115,7 @@ mod tests {
     #[test]
     fn the_credits_scroll_by_once() {
         let mut menu = Menu::new(Vec::new());
-        for _ in 0..4 {
+        for _ in 0..5 {
             menu.key(MenuKey::Down);
         }
         assert_eq!(menu.key(MenuKey::Enter), MenuEvent::Credits);
@@ -2085,9 +2176,9 @@ mod tests {
     fn hellfire_has_one_line_and_one_class_more() {
         let mut menu = Menu::new(Vec::new());
         menu.set_games(false, true);
-        // The third line, and the last one still fits on the picture.
-        let third = (300.0, MAIN_LINE.1 + 2.5 * MORE_LINES_HEIGHT);
-        assert_eq!(menu.click(third), MenuEvent::OtherGame);
+        // The fourth line, and the last one still fits on the picture.
+        let fourth = (300.0, MAIN_LINE.1 + 3.5 * MORE_LINES_HEIGHT);
+        assert_eq!(menu.click(fourth), MenuEvent::OtherGame);
         let last = line_rect(menu.main_line(), menu.main_lines().len() - 1);
         assert!(last.1 + last.3 < VERSION_AT[1]);
         menu.set_games(true, true);
@@ -2097,7 +2188,7 @@ mod tests {
         assert_eq!(menu.class(), Class::Monk);
         menu.set_games(true, false);
         menu.key(MenuKey::Escape);
-        menu.line = 2;
+        menu.line = 3;
         assert_eq!(menu.key(MenuKey::Enter), MenuEvent::Options);
     }
 
@@ -2230,7 +2321,7 @@ mod tests {
         // here.
         let mut menu = Menu::new(heroes(2).split_off(1));
         menu.set_friends(heroes(2));
-        menu.key(MenuKey::Down);
+        menu.line = 2; // multi player
         menu.key(MenuKey::Enter);
         assert_eq!(menu.screen(), Screen::Heroes);
         assert!(menu.can_delete());
@@ -2249,7 +2340,7 @@ mod tests {
         assert_eq!(menu.screen(), Screen::Heroes);
         // Back to playing alone.
         menu.key(MenuKey::Escape);
-        menu.key(MenuKey::Up);
+        menu.line = 0;
         menu.key(MenuKey::Enter);
         menu.key(MenuKey::Enter);
         assert_eq!(menu.screen(), Screen::Saved);
@@ -2258,7 +2349,7 @@ mod tests {
     #[test]
     fn a_new_hero_joins_a_game() {
         let mut menu = Menu::new(Vec::new());
-        menu.key(MenuKey::Down);
+        menu.line = 2; // multi player
         for _ in 0..2 {
             menu.key(MenuKey::Enter);
         }
@@ -2307,7 +2398,7 @@ mod tests {
             about: "LEVEL 7 WARRIOR, NORMAL, 1 OF 4".into(),
         };
         let mut menu = Menu::new(Vec::new());
-        menu.key(MenuKey::Down);
+        menu.line = 2; // multi player
         menu.key(MenuKey::Enter);
         menu.key(MenuKey::Enter);
         type_in(&mut menu, "Jo");

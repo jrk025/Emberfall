@@ -51,10 +51,10 @@ shows it.
 
 * Our levels are ready in a few hundredths of a second, so there is nothing to
   wait for. The picture is shown for about a second anyway because it is part
-  of the game. Any key, click or gamepad button skips it, and Options →
-  *Loading screens* turns them off.
+  of the game. It can't be skipped or turned off.
 * The game stands still meanwhile, so nothing attacks a hero who can't see.
-* The new area fades in afterwards.
+* The new area fades in afterwards. Its first picture takes longer to draw, so
+  that one is black, and slow frames count as short ones while it fades in.
 * The `--benchmark` and `--descend` options show none, as they measure or
   race through the game itself.
 

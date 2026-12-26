@@ -53,7 +53,7 @@ fn the_multi_player_menus_fit() {
         println!("{size} {text}: {width} of {room}");
         assert!(width <= room, "{size} {text}: {width} of {room}");
     };
-    check(42, "MULTI PLAYER", 510.0 - 2.0 * 42.0);
+    check(30, "SINGLE PLAYER (CLASSIC)", 510.0 - 2.0 * 42.0);
     for title in ["HOST OR JOIN", "ENTER ADDRESS", "PLEASE WAIT"] {
         check(30, title, 350.0);
     }

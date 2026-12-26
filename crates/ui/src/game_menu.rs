@@ -31,9 +31,9 @@ const DIM: [u8; 4] = [0, 0, 0, 110];
 
 /// The settings, in the wide text box. The tabs: their top, the room they
 /// spread over, and the line under the open one.
-const TABS_TOP: f32 = 40.0;
-const TABS_LEFT: f32 = 60.0;
-const TABS_RIGHT: f32 = 580.0;
+const TABS_TOP: f32 = 46.0;
+const TABS_LEFT: f32 = 80.0;
+const TABS_RIGHT: f32 = 560.0;
 const TAB_LINE: f32 = 61.0;
 /// The lines across the box, above and below the settings.
 const TOP_DIVIDER: f32 = 70.0;
@@ -56,32 +56,28 @@ const TABS_ABOUT: &str = "LEFT AND RIGHT TURN THE PAGES";
 const TRACK: [u8; 4] = [90, 80, 64, 255];
 const FILLED: [u8; 4] = [196, 160, 90, 255];
 const KNOB: [u8; 4] = [230, 200, 140, 255];
-/// The list of keys, in the small font: the height of a line, and where the
-/// keys and what they do begin.
+/// The keys, in the small font: the height of a line, and the columns (the
+/// functions, the spells, the belt): where names start and keys end.
 const KEY_LINE: f32 = 13.0;
-const KEY_TEXT: f32 = 250.0;
+const KEY_COLUMNS: [(f32, f32); 3] = [(98.0, 268.0), (296.0, 404.0), (432.0, 540.0)];
+/// The first key and the last line of each column.
+const KEY_FIRST: [usize; 3] = [0, 12, 20];
+const KEY_LAST: [usize; 3] = [11, 7, 7];
+/// The column and line of what sets all keys back.
+const RESET_PLACE: (usize, usize) = (1, 9);
+/// Two fixed uses of the keyboard, under it.
+const KEY_NOTES: [&str; 2] = [
+    "ALT: ITEM NAMES   ENTER: CHAT",
+    "SHIFT+CLICK: QUICK MOVE, STAND",
+];
+const KEY_ABOUT: &str = "ENTER OR A CLICK, THEN PRESS THE NEW KEY";
+const WAIT_ABOUT: &str = "PRESS THE NEW KEY. ESC LEAVES IT AS IT IS";
 
 /// How long the menu, and a page, takes to fade in or out.
 const OPENING: f32 = 0.18;
 const CLOSING: f32 = 0.18;
 const PAGE_OUT: f32 = 0.08;
 const PAGE_IN: f32 = 0.12;
-
-/// The keys, as the settings list them.
-const KEYS: [(&str, &str); 12] = [
-    ("F1 - F8", "PICK A SPELL. POINT AT ONE TO SET IT"),
-    ("ALT", "HOLD: NAMES OF ITEMS ON THE GROUND"),
-    ("ENTER", "CHAT"),
-    ("1 - 8", "DRINK FROM THE BELT"),
-    ("I C B Q H", "INVENTORY, CHAR, SPELLS, QUESTS, STATS"),
-    ("S", "CHOOSE A SPELL"),
-    ("TAB", "MAP"),
-    ("SHIFT+CLICK", "ATTACK WITHOUT WALKING"),
-    ("P", "PAUSE"),
-    ("V", "WIDESCREEN OR 4:3"),
-    ("F", "FRAMES PER SECOND"),
-    ("ALT+ENTER", "WINDOW OR FULLSCREEN"),
-];
 
 /// A tab of the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,15 +86,17 @@ enum Tab {
     Display,
     Graphics,
     Sound,
+    Extras,
     Keys,
 }
 
 impl Tab {
-    const ALL: [Tab; 5] = [
+    const ALL: [Tab; 6] = [
         Tab::Game,
         Tab::Display,
         Tab::Graphics,
         Tab::Sound,
+        Tab::Extras,
         Tab::Keys,
     ];
 
@@ -108,15 +106,23 @@ impl Tab {
             Tab::Display => "DISPLAY",
             Tab::Graphics => "GRAPHICS",
             Tab::Sound => "SOUND",
+            Tab::Extras => "EXTRAS",
             Tab::Keys => "KEYS",
         }
     }
 
-    /// The tab to the right (or left), going round.
-    fn next(self, right: bool) -> Tab {
-        let i = Tab::ALL.iter().position(|&t| t == self).unwrap_or(0);
-        let by = if right { 1 } else { Tab::ALL.len() - 1 };
-        Tab::ALL[(i + by) % Tab::ALL.len()]
+    /// The tabs with something on them: a classic game has fewer.
+    fn shown(values: &Values) -> Vec<Tab> {
+        let mut tabs = Tab::ALL.to_vec();
+        tabs.retain(|&tab| !GameMenu::lines_of(Page::Settings(tab), values).is_empty());
+        tabs
+    }
+
+    /// The one of `tabs` to the right (or left), going round.
+    fn next(self, tabs: &[Tab], right: bool) -> Tab {
+        let i = tabs.iter().position(|&t| t == self).unwrap_or(0);
+        let by = if right { 1 } else { tabs.len() - 1 };
+        tabs[(i + by) % tabs.len()]
     }
 }
 
@@ -164,12 +170,24 @@ pub enum Choice {
     Voices,
     Footsteps,
     Echo,
-    LoadingScreens,
     Animations,
     MonsterLife,
     ExpText,
     CompareItems,
     MoveWindows,
+    TalkMarks,
+    SpeedrunClock,
+    PlainNames,
+    PauseAway,
+    UniqueSound,
+    AutoGold,
+    ExpBar,
+    FastTown,
+    BeltRefill,
+    Discord,
+    /// The key on this place of [`Values::keys`].
+    Key(usize),
+    ResetKeys,
     ShowFps,
     Gamma,
     Light,
@@ -189,12 +207,33 @@ pub enum Choice {
     Zoom,
 }
 
+/// Settings of things the original doesn't have: a classic game is without
+/// them.
+fn is_ours(choice: Choice) -> bool {
+    use Choice::*;
+    let play = matches!(
+        choice,
+        Speed | MonsterLife | ExpText | CompareItems | Animations | MoveWindows | FastTown
+    );
+    let extras = matches!(
+        choice,
+        TalkMarks | SpeedrunClock | PlainNames | AutoGold | BeltRefill | ExpBar | UniqueSound
+    );
+    let light = matches!(
+        choice,
+        Light | LightStrength | Glow | LightColors | Flicker | DarkCorners | Sparks | Blood
+    );
+    play || extras || light || choice == Echo
+}
+
 /// How the settings are now.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Values {
     /// In multiplayer (which isn't saved): the hero is dead and can restart
     /// in town.
     pub can_restart: Option<bool>,
+    /// A classic game: what is ours can't be turned on.
+    pub classic: bool,
     /// The game can be saved now.
     pub can_save: bool,
     /// There is a saved game of this hero.
@@ -209,8 +248,6 @@ pub struct Values {
     pub footsteps: bool,
     /// Sounds echo in the dungeon.
     pub echo: bool,
-    /// Loading screens are shown.
-    pub loading_screens: bool,
     /// Panels slide and menus fade.
     pub animations: bool,
     /// Bars show how much life the monsters have left.
@@ -221,6 +258,29 @@ pub struct Values {
     pub compare_items: bool,
     /// The side panels have a handle to drag them around the screen.
     pub move_windows: bool,
+    /// Townspeople with news get a gold mark over their head.
+    pub talk_marks: bool,
+    /// A clock in the corner runs from the start of the game.
+    pub speedrun_clock: bool,
+    /// The names of plain items on the floor are shown too.
+    pub plain_names: bool,
+    /// The game pauses while its window isn't in front (playing alone).
+    pub pause_away: bool,
+    /// A sound rings when a unique item drops.
+    pub unique_sound: bool,
+    /// Gold beside the hero is picked up while walking.
+    pub auto_gold: bool,
+    /// The XP bar is shown above the belt.
+    pub exp_bar: bool,
+    /// Heroes walk faster in town.
+    pub fast_town: bool,
+    /// A potion drunk from the belt is replaced from the pack.
+    pub belt_refill: bool,
+    /// Discord shows what the player is doing.
+    pub discord: bool,
+    /// What the keys do and what they are called: 12 functions, 8 spells,
+    /// 8 belt places.
+    pub keys: Vec<(String, String)>,
     /// The frames per second are shown.
     pub show_fps: bool,
     /// Brightness from 0 (the original colors) to 1.
@@ -312,6 +372,8 @@ pub struct GameMenu {
     first: Page,
     /// The slider held with the mouse.
     dragging: Option<Choice>,
+    /// The key (of [`Values::keys`]) the player is choosing now.
+    waiting: Option<usize>,
     /// Where the mouse was last: only when it moves does it mark lines.
     mouse: Option<(f32, f32)>,
     /// How much of the menu can be seen, of its page, and of the settings
@@ -354,6 +416,7 @@ impl GameMenu {
             line: 0,
             first: page,
             dragging: None,
+            waiting: None,
             mouse: None,
             opened: Fade::default(),
             turned: Fade::full(),
@@ -394,6 +457,12 @@ impl GameMenu {
 
     /// The lines of the menu over the game, or the settings of a tab.
     fn lines_of(page: Page, values: &Values) -> Vec<Line> {
+        let mut lines = GameMenu::all_lines_of(page, values);
+        lines.retain(|line| !(values.classic && is_ours(line.choice)));
+        lines
+    }
+
+    fn all_lines_of(page: Page, values: &Values) -> Vec<Line> {
         use Choice::*;
         let text = |choice, text: &str| Line {
             choice,
@@ -483,10 +552,10 @@ impl GameMenu {
                     "THE PANELS GET A HANDLE TO DRAG THEM ANYWHERE",
                 ),
                 switch(
-                    LoadingScreens,
-                    "LOADING SCREENS",
-                    v.loading_screens,
-                    "A PICTURE IS SHOWN WHILE A GAME OR AN AREA LOADS",
+                    FastTown,
+                    "FAST TOWN WALK",
+                    v.fast_town,
+                    "THE HERO WALKS FASTER IN TRISTRAM",
                 ),
             ],
             Tab::Display => vec![
@@ -598,9 +667,89 @@ impl GameMenu {
                     "THE HERO'S STEPS CAN BE HEARD",
                 ),
                 switch(Echo, "DUNGEON ECHO", v.echo, "SOUNDS ECHO IN THE DUNGEON"),
+                switch(
+                    UniqueSound,
+                    "UNIQUE DROP SOUND",
+                    v.unique_sound,
+                    "A SOUND RINGS WHEN A UNIQUE ITEM DROPS",
+                ),
             ],
-            Tab::Keys => Vec::new(),
+            Tab::Extras => vec![
+                switch(
+                    TalkMarks,
+                    "TALK MARKS",
+                    v.talk_marks,
+                    "! OVER TOWNSPEOPLE WITH NEWS, ? WHEN A BOUNTY IS DONE",
+                ),
+                switch(
+                    SpeedrunClock,
+                    "SPEEDRUN CLOCK",
+                    v.speedrun_clock,
+                    "A CLOCK OF THE HERO'S TIME PLAYED, IN THE CORNER",
+                ),
+                switch(
+                    PlainNames,
+                    "PLAIN ITEM NAMES",
+                    v.plain_names,
+                    "OFF: PLAIN ITEMS ON THE FLOOR SHOW NO NAME",
+                ),
+                switch(
+                    PauseAway,
+                    "PAUSE WHEN AWAY",
+                    v.pause_away,
+                    "PLAYING ALONE, THE GAME WAITS WHILE IN THE BACKGROUND",
+                ),
+                switch(
+                    AutoGold,
+                    "AUTO GOLD",
+                    v.auto_gold,
+                    "WALK UP TO GOLD TO PICK IT UP, WITHOUT A CLICK",
+                ),
+                switch(
+                    BeltRefill,
+                    "BELT REFILL",
+                    v.belt_refill,
+                    "DRINK FROM THE BELT, AND THE NEXT POTION COMES FROM THE PACK",
+                ),
+                switch(
+                    ExpBar,
+                    "XP BAR",
+                    v.exp_bar,
+                    "A THIN LINE ABOVE THE BELT FILLS UP TO THE NEXT LEVEL",
+                ),
+                switch(
+                    Discord,
+                    "DISCORD STATUS",
+                    v.discord,
+                    "YOUR DISCORD PROFILE SHOWS YOUR LEVEL AND WHERE YOU ARE",
+                ),
+            ],
+            Tab::Keys => {
+                let key = |(i, (name, key)): (usize, &(String, String))| {
+                    Line {
+                        // Without a name it does nothing now.
+                        enabled: !name.is_empty(),
+                        ..says(Key(i), name, key, KEY_ABOUT)
+                    }
+                };
+                let mut lines: Vec<Line> = v.keys.iter().enumerate().map(key).collect();
+                lines.push(Line {
+                    about: "EVERY KEY AS IT WAS AT FIRST",
+                    ..text(ResetKeys, "RESET ALL KEYS")
+                });
+                lines
+            }
         }
+    }
+
+    /// The key (of [`Values::keys`]) that the next key pressed will replace.
+    pub fn waits_for_key(&self) -> Option<usize> {
+        self.waiting
+    }
+
+    /// The new key was pressed, or none is wanted.
+    pub fn stop_waiting(&mut self) {
+        self.waiting = None;
     }
 
     /// A key went down.
@@ -614,7 +763,7 @@ impl GameMenu {
                 Up => self.step(count, count - 1, |i| lines[i].enabled),
                 Down => self.step(count, 1, |i| lines[i].enabled),
                 Escape => self.back(),
-                Enter => self.choose(&lines[self.line]),
+                Enter => self.choose(&lines[self.line], values),
                 Left | Right => GameMenuEvent::Nothing,
             };
         };
@@ -627,8 +776,15 @@ impl GameMenu {
             (Up, _) => self.step(count, count - 1, enabled),
             (Down, _) | (Enter, Spot::Tabs) => self.step(count, 1, enabled),
             (Escape, _) | (Enter, Spot::Back) => self.back(),
-            (Enter, Spot::Row(row)) => self.choose(&lines[row]),
-            (Left | Right, Spot::Tabs) => self.turn_to(Page::Settings(tab.next(key == Right)), 0),
+            (Enter, Spot::Row(row)) => self.choose(&lines[row], values),
+            (Left | Right, Spot::Tabs) => self.turn_to(
+                Page::Settings(tab.next(&Tab::shown(values), key == Right)),
+                0,
+            ),
+            (Left | Right, Spot::Row(row)) if tab == Tab::Keys => {
+                self.line = (key_beside(row, key == Right) + 1).min(lines.len());
+                GameMenuEvent::Moved
+            }
             (Left | Right, Spot::Row(row)) => change(&lines[row], key == Left),
             (Left | Right, Spot::Back) => GameMenuEvent::Nothing,
         }
@@ -646,7 +802,7 @@ impl GameMenu {
         GameMenuEvent::Moved
     }
 
-    fn choose(&mut self, line: &Line) -> GameMenuEvent {
+    fn choose(&mut self, line: &Line, values: &Values) -> GameMenuEvent {
         if !line.enabled {
             return GameMenuEvent::Nothing;
         }
@@ -655,7 +811,11 @@ impl GameMenu {
             return GameMenuEvent::Slid(line.choice, if at > 0.0 { 0.0 } else { 1.0 });
         }
         match line.choice {
-            Choice::Options => self.turn_to(Page::Settings(Tab::Game), 0),
+            Choice::Options => self.turn_to(Page::Settings(Tab::shown(values)[0]), 0),
+            Choice::Key(row) => {
+                self.waiting = Some(row);
+                GameMenuEvent::Moved
+            }
             choice => GameMenuEvent::Chosen(choice),
         }
     }
@@ -680,7 +840,7 @@ impl GameMenu {
     fn line_at(
         &self,
         at: (f32, f32),
-        lines: &[Line],
+        (lines, tabs): (&[Line], &[Tab]),
         width: &impl Fn(FontSize, &str) -> f32,
     ) -> Option<usize> {
         if self.page == Page::Menu {
@@ -690,13 +850,22 @@ impl GameMenu {
             let half = width(FontSize::Big, &line.text) / 2.0;
             return (line.enabled && (at.0 - CENTER).abs() <= half).then_some(index);
         }
-        if tab_at(at, width).is_some() {
+        if tab_at(at, tabs, width).is_some() {
             return Some(0);
         }
         let back = width(FontSize::Medium, BACK) / 2.0 + 10.0;
         let on_back = (BACK_TOP - 4.0..BACK_TOP + ROW + 2.0).contains(&at.1);
         if on_back && (at.0 - CENTER).abs() <= back {
             return Some(lines.len() + 1);
+        }
+        if self.page == Page::Settings(Tab::Keys) {
+            let on = |row: &usize| {
+                let (left, right, top) = key_place(*row, lines.len());
+                (left - 10.0..=right + 6.0).contains(&at.0)
+                    && (top - 1.0..top - 1.0 + KEY_LINE).contains(&at.1)
+            };
+            let on = (0..lines.len()).find(on).filter(|&row| lines[row].enabled);
+            return on.map(|row| row + 1);
         }
         if !(NAME_LEFT - 24.0..=VALUE_RIGHT + 24.0).contains(&at.0) {
             return None;
@@ -713,12 +882,15 @@ impl GameMenu {
         values: &Values,
         width: impl Fn(FontSize, &str) -> f32,
     ) {
-        if self.mouse == Some(at) {
+        if self.mouse == Some(at) || self.waiting.is_some() {
             return;
         }
         let moved = self.mouse.replace(at).is_some();
         let lines = self.lines(values);
-        if let Some(line) = self.line_at(at, &lines, &width).filter(|_| moved) {
+        if let Some(line) = self
+            .line_at(at, (&lines, &Tab::shown(values)), &width)
+            .filter(|_| moved)
+        {
             self.line = line;
         }
     }
@@ -731,16 +903,19 @@ impl GameMenu {
         values: &Values,
         width: impl Fn(FontSize, &str) -> f32,
     ) -> GameMenuEvent {
+        if self.waiting.take().is_some() {
+            return GameMenuEvent::Moved;
+        }
         let lines = self.lines(values);
-        let Some(index) = self.line_at(at, &lines, &width) else {
+        let Some(index) = self.line_at(at, (&lines, &Tab::shown(values)), &width) else {
             return GameMenuEvent::Nothing;
         };
         self.line = index;
         let Page::Settings(tab) = self.page else {
-            return self.choose(&lines[index]);
+            return self.choose(&lines[index], values);
         };
         match Spot::of(index, lines.len()) {
-            Spot::Tabs => match tab_at(at, &width) {
+            Spot::Tabs => match tab_at(at, &Tab::shown(values), &width) {
                 Some(other) if other != tab => self.turn_to(Page::Settings(other), 0),
                 _ => GameMenuEvent::Moved,
             },
@@ -752,7 +927,7 @@ impl GameMenu {
                 }
                 GameMenuEvent::Moved
             }
-            Spot::Row(row) => self.choose(&lines[row]),
+            Spot::Row(row) => self.choose(&lines[row], values),
         }
     }
 
@@ -811,7 +986,17 @@ impl GameMenu {
                     draw_line(batch, (&fonts.big, art), line, top, (i == marked, turn));
                 }
             }
-            Page::Settings(Tab::Keys) => draw_keys(batch, &fonts.small),
+            Page::Settings(Tab::Keys) => {
+                let lines = GameMenu::lines_of(page, values);
+                let row = marked.checked_sub(1);
+                draw_keys(
+                    batch,
+                    (&fonts.small, boxes),
+                    &lines,
+                    (row, self.waiting),
+                    turn,
+                );
+            }
             Page::Settings(_) => {
                 for (i, line) in GameMenu::lines_of(page, values).iter().enumerate() {
                     let top = ROWS_TOP + i as f32 * ROW;
@@ -845,24 +1030,28 @@ impl GameMenu {
         let marker = |batch: &mut SpriteBatch, x: f32, top: f32| {
             boxes.draw_marker(batch, [x, top + MARKER_TOP], turn as u64);
         };
-        for (each, left, width) in tab_places(|text| font.width(text)) {
+        // Small names, so that all the tabs have room between them.
+        let small = &fonts.small;
+        for (each, left, width) in tab_places(&Tab::shown(values), |text| small.width(text)) {
             let open = each == tab;
             let color = if open {
                 TextColor::Gold
             } else {
                 TextColor::Grey
             };
-            font.draw(batch, each.name(), [left, TABS_TOP], color);
+            small.draw(batch, each.name(), [left, TABS_TOP], color);
             if open {
                 batch.rect([left, TAB_LINE], [width, 1.0], FILLED);
                 if spot == Some(Spot::Tabs) {
-                    marker(batch, left - 18.0, TABS_TOP);
-                    marker(batch, left + width + 6.0, TABS_TOP);
+                    let top = TABS_TOP - MARKER_TOP - 1.0;
+                    marker(batch, left - 18.0, top);
+                    marker(batch, left + width + 6.0, top);
                 }
             }
         }
         let about = match spot {
             Some(Spot::Tabs) => TABS_ABOUT,
+            Some(Spot::Row(_)) if self.waiting.is_some() => WAIT_ABOUT,
             Some(Spot::Row(row)) => lines[row].about,
             _ => "",
         };
@@ -884,14 +1073,14 @@ impl GameMenu {
     }
 }
 
-/// Each tab with its left edge and width, spread with even gaps.
-fn tab_places(width: impl Fn(&str) -> f32) -> Vec<(Tab, f32, f32)> {
-    let widths = Tab::ALL.map(|tab| width(tab.name()));
-    let room = TABS_RIGHT - TABS_LEFT - widths.iter().sum::<f32>();
-    let gap = room / (Tab::ALL.len() - 1) as f32;
+/// Each of `tabs` with its left edge and width, spread with even gaps.
+fn tab_places(tabs: &[Tab], width: impl Fn(&str) -> f32) -> Vec<(Tab, f32, f32)> {
+    let all: f32 = tabs.iter().map(|tab| width(tab.name())).sum();
+    let gap = (TABS_RIGHT - TABS_LEFT - all) / (tabs.len() - 1).max(1) as f32;
     let mut left = TABS_LEFT;
-    let mut places = Vec::with_capacity(Tab::ALL.len());
-    for (tab, width) in Tab::ALL.into_iter().zip(widths) {
+    let mut places = Vec::with_capacity(tabs.len());
+    for &tab in tabs {
+        let width = width(tab.name());
         places.push((tab, left.round(), width));
         left += width + gap;
     }
@@ -899,11 +1088,11 @@ fn tab_places(width: impl Fn(&str) -> f32) -> Vec<(Tab, f32, f32)> {
 }
 
 /// The tab under `at`, if any.
-fn tab_at(at: (f32, f32), width: &impl Fn(FontSize, &str) -> f32) -> Option<Tab> {
+fn tab_at(at: (f32, f32), tabs: &[Tab], width: &impl Fn(FontSize, &str) -> f32) -> Option<Tab> {
     if !(TABS_TOP - 6.0..=TAB_LINE + 4.0).contains(&at.1) {
         return None;
     }
-    let places = tab_places(|text| width(FontSize::Medium, text));
+    let places = tab_places(tabs, |text| width(FontSize::Small, text));
     places
         .into_iter()
         .find(|&(_, left, width)| (left - 10.0..=left + width + 10.0).contains(&at.0))
@@ -931,11 +1120,62 @@ fn change(line: &Line, back: bool) -> GameMenuEvent {
     }
 }
 
-fn draw_keys(batch: &mut SpriteBatch, font: &Font) {
-    for (i, (key, does)) in KEYS.into_iter().enumerate() {
-        let top = (ROWS_TOP + i as f32 * KEY_LINE).round();
-        font.draw(batch, key, [NAME_LEFT, top], TextColor::Gold);
-        font.draw(batch, does, [KEY_TEXT, top], TextColor::White);
+/// The column and line of `row` of the `rows` on the page of keys.
+fn key_cell(row: usize, rows: usize) -> (usize, usize) {
+    if row + 1 == rows {
+        return RESET_PLACE;
+    }
+    let column = KEY_FIRST
+        .iter()
+        .rposition(|&first| first <= row)
+        .unwrap_or(0);
+    (column, row - KEY_FIRST[column])
+}
+
+/// Where that row is: its left and right end and its top.
+fn key_place(row: usize, rows: usize) -> (f32, f32, f32) {
+    let (column, line) = key_cell(row, rows);
+    let (left, right) = KEY_COLUMNS[column];
+    (left, right, ROWS_TOP + line as f32 * KEY_LINE)
+}
+
+/// The key in the column to the right (or left) of `row`.
+fn key_beside(row: usize, right: bool) -> usize {
+    let (column, line) = key_cell(row, KEY_FIRST[2] + KEY_LAST[2] + 2);
+    let column = (column + if right { 1 } else { 2 }) % 3;
+    KEY_FIRST[column] + line.min(KEY_LAST[column])
+}
+
+/// Draws the keys, with the one on `marked` marked. The one `waiting` for
+/// its new key shows dots.
+fn draw_keys(
+    batch: &mut SpriteBatch,
+    (font, boxes): (&Font, &BoxArt),
+    lines: &[Line],
+    (marked, waiting): (Option<usize>, Option<usize>),
+    turn: usize,
+) {
+    for (row, line) in lines.iter().enumerate() {
+        let (left, right, top) = key_place(row, lines.len());
+        let color = if marked == Some(row) {
+            boxes.draw_marker(batch, [left - 18.0, top - 1.0], turn as u64);
+            TextColor::Gold
+        } else {
+            TextColor::White
+        };
+        font.draw(batch, &line.text, [left, top], color);
+        let key = if waiting == Some(row) {
+            Some("...")
+        } else {
+            line.value.as_deref()
+        };
+        if let Some(key) = key {
+            font.draw_right(batch, key, [right, top], TextColor::Gold);
+        }
+    }
+    for (i, note) in KEY_NOTES.into_iter().enumerate() {
+        let top = ROWS_TOP + (RESET_PLACE.1 + 1 + i) as f32 * KEY_LINE;
+        font.draw(batch, note, [KEY_COLUMNS[1].0, top], TextColor::Grey);
     }
 }
 
@@ -1074,9 +1314,33 @@ mod tests {
 
     /// The middle of `tab`.
     fn tab_middle(tab: Tab) -> (f32, f32) {
-        let places = tab_places(|text| width(FontSize::Medium, text));
+        let places = tab_places(&Tab::ALL, |text| width(FontSize::Small, text));
         let (_, left, width) = places.into_iter().find(|p| p.0 == tab).unwrap();
         (left + width / 2.0, TABS_TOP + 8.0)
+    }
+
+    #[test]
+    fn a_classic_game_shows_no_settings_of_ours() {
+        let classic = Values {
+            classic: true,
+            ..values()
+        };
+        assert_eq!(Tab::shown(&values()), Tab::ALL);
+        let tabs = Tab::shown(&classic);
+        assert_eq!(tabs, [Tab::Display, Tab::Sound, Tab::Extras, Tab::Keys]);
+        for &tab in &tabs {
+            let lines = GameMenu::lines_of(Page::Settings(tab), &classic);
+            assert!(lines.iter().all(|l| !is_ours(l.choice)));
+        }
+        // The settings open with the first tab there is, and go round.
+        let mut menu = GameMenu::in_game(&classic);
+        menu.line = 1;
+        menu.key(GameMenuKey::Enter, &classic);
+        assert_eq!(menu.page, Page::Settings(Tab::Display));
+        menu.key(GameMenuKey::Left, &classic);
+        assert_eq!(menu.page, Page::Settings(Tab::Keys));
+        menu.key(GameMenuKey::Right, &classic);
+        assert_eq!(menu.page, Page::Settings(Tab::Display));
     }
 
     #[test]
@@ -1092,6 +1356,7 @@ mod tests {
             Tab::Display,
             Tab::Graphics,
             Tab::Sound,
+            Tab::Extras,
             Tab::Keys,
             Tab::Game,
         ] {
@@ -1114,7 +1379,8 @@ mod tests {
         use GameMenuKey::*;
         let v = values();
         let mut menu = GameMenu::open(Page::Settings(Tab::Sound));
-        for line in 1..=6 {
+        // The tabs, six settings and the way back.
+        for line in 1..=7 {
             menu.key(Down, &v);
             assert_eq!(menu.line, line);
         }
@@ -1122,7 +1388,6 @@ mod tests {
         assert_eq!(menu.line, 0, "round to the tabs");
         menu.key(Up, &v);
         assert_eq!(menu.key(Enter, &v), GameMenuEvent::Closed, "back");
-        // The keys have no settings: down from the tabs is the way back.
         let mut menu = GameMenu::open(Page::Settings(Tab::Keys));
         menu.key(Enter, &v);
         assert_eq!(menu.line, 1);
@@ -1327,16 +1592,44 @@ mod tests {
     }
 
     #[test]
+    fn a_key_waits_for_its_new_key() {
+        use GameMenuKey::*;
+        let key = |i| (format!("DOES {i}"), format!("{i}"));
+        let v = Values {
+            keys: (0..28).map(key).collect(),
+            ..values()
+        };
+        let mut menu = GameMenu::open(Page::Settings(Tab::Keys));
+        menu.key(Down, &v);
+        menu.key(Right, &v);
+        assert_eq!(menu.line, 13, "the first spell");
+        menu.key(Left, &v);
+        menu.key(Left, &v);
+        assert_eq!(menu.line, 21, "round to the belt");
+        menu.key(Enter, &v);
+        assert_eq!(menu.waits_for_key(), Some(20));
+        menu.stop_waiting();
+        // Every row is found with the mouse where it is drawn.
+        for row in 0..29 {
+            let (left, _, top) = key_place(row, 29);
+            menu.click((left + 5.0, top + 5.0), &v, width);
+            assert_eq!(menu.line, row + 1);
+            assert_eq!(menu.waits_for_key(), (row < 28).then_some(row));
+            menu.stop_waiting();
+        }
+    }
+
+    #[test]
     fn everything_fits_where_it_belongs() {
         let v = values();
         let menu = GameMenu::open(Page::Menu).lines(&v).len() as f32;
         assert!(TEXT_TOP + menu * LINE <= 352.0, "above the control panel");
-        for tab in Tab::ALL {
+        for tab in Tab::ALL.into_iter().filter(|&tab| tab != Tab::Keys) {
             let rows = GameMenu::open(Page::Settings(tab)).lines(&v).len() as f32;
             assert!(ROWS_TOP + rows * ROW <= BOTTOM_DIVIDER, "{tab:?}");
         }
         // The keys fit, and the way back is inside the box (it ends at 325).
-        const { assert!(ROWS_TOP + KEYS.len() as f32 * KEY_LINE <= BOTTOM_DIVIDER) };
+        const { assert!(ROWS_TOP + (KEY_LAST[0] + 1) as f32 * KEY_LINE <= BOTTOM_DIVIDER) };
         const { assert!(BACK_TOP + ROW <= 325.0) };
     }
 }

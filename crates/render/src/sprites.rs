@@ -249,6 +249,7 @@ const MODE_CORNER: u32 = 8;
 const MODE_ROCK_TOP: u32 = 9;
 const MODE_STANDING: u32 = 10;
 const MODE_PUFF: u32 = 11;
+const MODE_SMOKE: u32 = 12;
 /// The mode's bits; above them is the [`Stain`] on the sprite, if it is one.
 const MODE_BITS: u32 = 4;
 /// Line widths are stored in sixteenths of a unit.
@@ -424,6 +425,18 @@ impl SpriteBatch {
             src: [0, 0, 1, 1],
             color,
             params: [MODE_PUFF, 0],
+            flags: self.flags(),
+        });
+    }
+
+    /// Draws a torn wisp of smoke, `size` pixels wide and high. `own` tells
+    /// its shape.
+    pub fn smoke(&mut self, pos: [f32; 2], size: [u16; 2], own: u8, color: [u8; 4]) {
+        self.instances.push(Instance {
+            dest: [pos[0], pos[1], f32::from(size[0]), f32::from(size[1])],
+            src: [0, 0, size[0], size[1]],
+            color,
+            params: [MODE_SMOKE, u32::from(own)],
             flags: self.flags(),
         });
     }

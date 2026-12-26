@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use d1_assets::Assets;
 use d1_core::difficulty::Difficulty;
+use d1_core::item::Quality;
 use d1_core::level::GridPos;
 use d1_core::loading::LoadingPicture;
 use d1_core::math::Vec2;
@@ -67,6 +68,8 @@ impl App {
         let there = dir.is_some_and(|dir| d1_assets::find_hellfire(dir).is_some());
         menu.set_games(self.hellfire(), self.hellfire() || there);
         menu.set_update(self.update.clone());
+        menu.set_classics(self.classic_heroes());
+        menu.set_classic(self.classic.is_some());
         menu
     }
 
@@ -102,7 +105,7 @@ impl App {
     pub(super) fn rate(&self) -> f32 {
         match self.party {
             Some(_) => 1.0,
-            None => self.play.rate(),
+            None => self.play.rate() * self.dev.rate,
         }
     }
 
@@ -328,17 +331,22 @@ impl App {
         let Some(item) = self.held.take() else { return };
         let player = &self.world.player;
         let at = d1_core::path::step(player.square(), player.facing());
-        if let Err(item) = self.world.drop_item(item, at) {
-            self.held = Some(item);
+        let unique = item.quality == Quality::Unique;
+        match self.world.drop_item(item, at) {
+            // The hero knows this one: it doesn't ring.
+            Ok(_) if unique => self.uniques_lying = self.uniques_lying.saturating_add(1),
+            Ok(_) => {}
+            Err(item) => self.held = Some(item),
         }
     }
 
     /// Lets a tick go by in the world. Returns what happened to the hero.
     pub(super) fn advance_world(&mut self) -> Vec<WorldEvent> {
+        self.world.fast_town = self.play.fast_town;
         match &mut self.party {
             None => {
                 // Alone, the monsters wait while someone speaks.
-                self.world.monsters_wait = self.speech.is_some();
+                self.world.monsters_wait = self.speech.is_some() || self.dev.frozen;
                 self.world.tick().into_iter().collect()
             }
             Some(Party::Host { host, beacon, .. }) => {
@@ -539,7 +547,7 @@ pub(super) fn draw_address(batch: &mut SpriteBatch, font: &Font, party: Option<&
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::Path;
 
     use d1_core::character::Class;
@@ -553,7 +561,7 @@ mod tests {
 
     /// The game in its main menu, without window and sound. `None` without
     /// the game's data.
-    fn app() -> Option<App> {
+    pub fn app() -> Option<App> {
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         d1_assets::find_diabdat(&assets)?;
         let assets = assets.display().to_string();

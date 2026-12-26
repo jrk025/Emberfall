@@ -39,6 +39,8 @@ const CLICK_RIGHT: f32 = 616.0;
 const FIRST_ITEM: usize = 5;
 const ITEM_ROWS: usize = 4;
 const ITEMS_SHOWN: usize = 4;
+/// "Repair all" and "identify all" stand in the middle of the title line.
+const ALL_ROW: usize = 1;
 /// Row of the button that leads back; it sits half a row lower.
 const BACK_ROW: usize = 22;
 
@@ -174,6 +176,8 @@ pub struct Town<'a> {
     pub quests: &'a Quests,
     /// For picking gossip.
     pub rng: &'a mut Rng,
+    /// A classic game: the menus are those of the original.
+    pub classic: bool,
 }
 
 /// The same, read-only.
@@ -185,6 +189,8 @@ pub struct TownView<'a> {
     pub hero: &'a Character,
     /// What the hero can ask about.
     pub quests: &'a Quests,
+    /// A classic game: the menus are those of the original.
+    pub classic: bool,
 }
 
 impl Town<'_> {
@@ -194,6 +200,7 @@ impl Town<'_> {
             shops: self.shops,
             hero: self.hero,
             quests: self.quests,
+            classic: self.classic,
         }
     }
 }
@@ -227,6 +234,9 @@ enum Deal {
     Repair(Place),
     Recharge(Place),
     Identify(Place),
+    /// Everything on the list at once.
+    RepairAll,
+    IdentifyAll,
 }
 
 impl Deal {
@@ -242,6 +252,7 @@ impl Deal {
             | Deal::Repair(place)
             | Deal::Recharge(place)
             | Deal::Identify(place) => place,
+            Deal::RepairAll | Deal::IdentifyAll => return None,
         };
         let item = shop::item_at(hero, place)?;
         let price = match self {
@@ -261,6 +272,10 @@ impl Deal {
             Deal::Repair(place) => shop::repair(hero, place),
             Deal::Recharge(place) => shop::recharge(hero, place),
             Deal::Identify(place) => return shop::identify(hero, place).map(Some),
+            Deal::RepairAll => all(hero, |i| shop::repair_cost(i).is_some(), shop::repair),
+            Deal::IdentifyAll => all(hero, shop::needs_identifying, |hero, place| {
+                shop::identify(hero, place).map(|_| ())
+            }),
         }
         .map(|()| None)
     }
@@ -273,8 +288,28 @@ impl Deal {
             Deal::Repair(_) => "REPAIR THIS ITEM?",
             Deal::Recharge(_) => "RECHARGE THIS ITEM?",
             Deal::Identify(_) => "IDENTIFY THIS ITEM?",
+            Deal::RepairAll => "REPAIR THEM ALL?",
+            Deal::IdentifyAll => "IDENTIFY THEM ALL?",
         }
     }
+}
+
+/// Does `job` to all of the hero's items that need it, or to none if it
+/// fails for one.
+fn all(
+    hero: &mut Character,
+    needs: impl Fn(&Item) -> bool,
+    job: impl Fn(&mut Character, Place) -> Result<(), ShopError>,
+) -> Result<(), ShopError> {
+    let mut after = hero.clone();
+    // Paying can move items in the pack, so each one is looked up anew.
+    loop {
+        let next = places(&after, true, &needs).next();
+        let Some(place) = next else { break };
+        job(&mut after, place)?;
+    }
+    *hero = after;
+    Ok(())
 }
 
 /// A message shown over the screen for a moment.
@@ -505,6 +540,20 @@ impl Store {
         }
     }
 
+    /// Doing everything on this list at once, how many items that is and
+    /// what it costs.
+    fn all_deal(&self, town: TownView<'_>) -> Option<(Deal, usize, i32)> {
+        let deal = match self.screen {
+            _ if town.classic => return None,
+            Screen::Repair => Deal::RepairAll,
+            Screen::Identify => Deal::IdentifyAll,
+            _ => return None,
+        };
+        let deals = self.deals(town);
+        let cost = deals.iter().filter_map(|d| d.item(town)).map(|(_, c)| c);
+        (deals.len() > 1).then(|| (deal, deals.len(), cost.sum()))
+    }
+
     /// What the menu shows now.
     fn page(&self, town: TownView<'_>) -> Page {
         let mut page = Page::default();
@@ -524,6 +573,11 @@ impl Store {
                 Over::Message(text) => page.option(14, text, Choice::Back),
                 Over::Confirm(deal) => {
                     item(&mut page, 8, deal, false);
+                    if let Some((all, count, cost)) = self.all_deal(town)
+                        && all == deal
+                    {
+                        page.text(10, format!("{count} ITEMS FOR {cost} GOLD"));
+                    }
                     let question = Line::new(15, deal.question(), Align::Center, TextColor::White);
                     page.lines.push(question);
                     page.option(18, "YES", Choice::Agree(deal));
@@ -554,6 +608,14 @@ impl Store {
             _ => {
                 let deals = self.deals(town);
                 page.header(self.title(town), town.hero);
+                if let Some((deal, _, cost)) = self.all_deal(town) {
+                    let what = if deal == Deal::RepairAll {
+                        "REPAIR ALL"
+                    } else {
+                        "IDENTIFY ALL"
+                    };
+                    page.option(ALL_ROW, format!("{what}: {cost}"), Choice::Offer(deal));
+                }
                 for (i, &deal) in deals.iter().skip(self.first).take(ITEMS_SHOWN).enumerate() {
                     item(&mut page, FIRST_ITEM + ITEM_ROWS * i, deal, true);
                 }
@@ -623,6 +685,7 @@ impl Store {
             ],
             Keeper::Healer => &[
                 (14, "BUY ITEMS", buy(Stock::Healer)),
+                (16, "BUY FROM ADRIA", buy(Stock::Witch)),
                 (18, "LEAVE", Choice::Back),
             ],
             Keeper::Elder => &[
@@ -661,8 +724,15 @@ impl Store {
         let name = self.keeper.person().first_name().to_uppercase();
         let talk = Choice::Open(Screen::Talk);
         page.option(talk_row, format!("TALK TO {name}"), talk);
+        let ours = |choice| match choice {
+            Choice::Open(Screen::Bounty | Screen::Lucky | Screen::Rest) => true,
+            Choice::Open(Screen::Buy(Stock::Witch)) => self.keeper == Keeper::Healer,
+            _ => false,
+        };
         for &(row, text, choice) in options {
-            page.option(row, text, choice);
+            if !(town.classic && ours(choice)) {
+                page.option(row, text, choice);
+            }
         }
     }
 
@@ -711,15 +781,17 @@ impl Store {
         };
         let last_first = page.list.unwrap_or(0).saturating_sub(ITEMS_SHOWN);
         let is_list = page.list.is_some();
+        // Items above the first one shown come before "repair all".
+        let at_top = at == 0 || (self.marked == FIRST_ITEM && self.first > 0);
         match key {
             // At its ends a list scrolls; a menu goes around.
-            StoreKey::Up if is_list && at == 0 => self.first = self.first.saturating_sub(1),
+            StoreKey::Up if is_list && at_top => self.first = self.first.saturating_sub(1),
             StoreKey::Down if is_list && at == end => {
                 self.first = (self.first + 1).min(last_first);
             }
             StoreKey::Up => self.marked = stops[at.checked_sub(1).unwrap_or(end)],
             StoreKey::Down => self.marked = stops[(at + 1) % stops.len()],
-            StoreKey::PageUp if is_list && at == 0 => {
+            StoreKey::PageUp if is_list && at_top => {
                 self.first = self.first.saturating_sub(ITEMS_SHOWN);
             }
             StoreKey::PageDown if is_list && at == end => {
@@ -760,6 +832,24 @@ impl Store {
         }
         let hit = self.row_at(point, view, town.view());
         hit.map_or(StoreEvent::Nothing, |row| self.choose(row, town))
+    }
+
+    /// Like [`Store::click`], but an item clicked to be sold is sold
+    /// without asking.
+    pub fn quick_click(
+        &mut self,
+        point: (f32, f32),
+        view: [f32; 2],
+        town: &mut Town<'_>,
+    ) -> StoreEvent {
+        let asked = self.over.is_some();
+        let event = self.click(point, view, town);
+        if let Some(Over::Confirm(deal @ Deal::Sell(..))) = self.over
+            && !asked
+        {
+            self.agree(deal, town);
+        }
+        event
     }
 
     /// The mouse is at `point`: it marks the line it has moved to.
@@ -914,7 +1004,9 @@ impl Store {
         self.screen = screen;
         self.turned = Fade::default();
         self.first = 0;
-        self.marked = 0;
+        // (Not "repair all": the first item.)
+        let has_all = matches!(screen, Screen::Repair | Screen::Identify);
+        self.marked = if has_all { FIRST_ITEM } else { 0 };
         self.fix(town);
     }
 
@@ -1066,18 +1158,19 @@ impl Store {
     }
 }
 
-/// The pit's page: its rules and the three difficulties.
+/// The pit's page: its rules and every difficulty.
 fn pit_page(page: &mut Page) {
     page.wide = true;
     page.text(2, "CHOOSE YOUR TRIAL");
     page.dividers.push(5);
+    // Tight lines, so all five difficulties fit above BACK.
     page.text(7, "EVERY 10TH WAVE A WAY OUT OPENS:");
-    page.text(9, "LEAVE THERE AND KEEP IT ALL.");
-    page.text(11, "FALL, AND YOU LOSE WHAT YOU FOUND");
-    page.text(13, "AND KEEP A QUARTER OF THE EXPERIENCE.");
+    page.text(8, "LEAVE THERE AND KEEP IT ALL.");
+    page.text(9, "FALL, AND YOU LOSE WHAT YOU FOUND");
+    page.text(10, "AND KEEP A QUARTER OF THE EXPERIENCE.");
     for (i, difficulty) in Difficulty::ALL.into_iter().enumerate() {
         let name = difficulty.name().to_uppercase();
-        page.option(16 + 2 * i, name, Choice::EnterPit(difficulty));
+        page.option(12 + 2 * i, name, Choice::EnterPit(difficulty));
     }
     page.option(BACK_ROW, "BACK", Choice::Back);
 }
@@ -1211,6 +1304,7 @@ fn places(hero: &Character, worn: bool, ok: impl Fn(&Item) -> bool) -> impl Iter
 mod tests {
     use super::*;
     use d1_core::character::Class;
+    use d1_core::item_data::base;
     use d1_core::quest::QuestId;
 
     /// A town to shop in.
@@ -1219,6 +1313,7 @@ mod tests {
         hero: Character,
         quests: Quests,
         rng: Rng,
+        classic: bool,
     }
 
     impl Visit {
@@ -1236,6 +1331,7 @@ mod tests {
                 hero,
                 quests: Quests::every(),
                 rng,
+                classic: false,
             }
         }
 
@@ -1245,6 +1341,7 @@ mod tests {
                 hero: &mut self.hero,
                 quests: &self.quests,
                 rng: &mut self.rng,
+                classic: self.classic,
             }
         }
     }
@@ -1262,6 +1359,74 @@ mod tests {
         assert_eq!(Keeper::of(Townsperson::Cow), None);
         assert_eq!(Keeper::of(Townsperson::WoundedMan), None);
         assert_eq!(Keeper::Drunk.person(), Townsperson::Farnham);
+    }
+
+    #[test]
+    fn everything_is_repaired_or_identified_at_once() {
+        for (screen, keeper) in [
+            (Screen::Repair, Keeper::Smith),
+            (Screen::Identify, Keeper::Elder),
+        ] {
+            let mut visit = Visit::new(0);
+            for _ in 0..6 {
+                let mut item = Item::known(base("dagger"), &mut Rng::new(3));
+                item.durability = 1;
+                item.quality = Quality::Magic;
+                item.identified = screen == Screen::Repair;
+                visit.hero.inventory.auto_place(item).unwrap();
+            }
+            let mut town = visit.town();
+            let mut store = Store::new(keeper, town.view());
+            store.open(screen, town.view());
+            assert_eq!(store.marked, FIRST_ITEM);
+            let (deal, count, cost) = store.all_deal(town.view()).unwrap();
+            assert_eq!(count, 6);
+            // One gold short: nothing is done, and nobody asks.
+            town.hero.inventory.add_gold(cost - 1);
+            store.click(at(320.0, ALL_ROW), VIEW, &mut town);
+            assert!(matches!(store.over, Some(Over::Message(_))));
+            assert_eq!(store.deals(town.view()).len(), 6);
+            store.key(StoreKey::Escape, &mut town);
+            town.hero.inventory.add_gold(1);
+            store.click(at(320.0, ALL_ROW), VIEW, &mut town);
+            assert_eq!(store.over, Some(Over::Confirm(deal)));
+            store.click(at(320.0, 18), VIEW, &mut town);
+            assert_eq!(town.hero.inventory.gold(), 0);
+            assert!(store.deals(town.view()).is_empty() && store.over.is_none());
+        }
+    }
+
+    #[test]
+    fn a_scrolled_list_goes_up_before_repair_all() {
+        let mut visit = Visit::new(1000);
+        for _ in 0..6 {
+            let mut item = Item::known(base("dagger"), &mut Rng::new(3));
+            item.durability = 1;
+            visit.hero.inventory.auto_place(item).unwrap();
+        }
+        let mut town = visit.town();
+        let mut store = Store::new(Keeper::Smith, town.view());
+        store.open(Screen::Repair, town.view());
+        store.first = 1;
+        store.key(StoreKey::Up, &mut town);
+        assert_eq!((store.first, store.marked), (0, FIRST_ITEM));
+        store.key(StoreKey::Up, &mut town);
+        assert_eq!((store.first, store.marked), (0, ALL_ROW));
+    }
+
+    #[test]
+    fn pepin_sells_adrias_goods_too() {
+        let mut visit = Visit::new(1000);
+        let goods = visit.shops.items(Stock::Witch).len();
+        let mut town = visit.town();
+        let mut store = Store::new(Keeper::Healer, town.view());
+        for key in [StoreKey::Down, StoreKey::Down, StoreKey::Enter] {
+            store.key(key, &mut town);
+        }
+        assert_eq!(store.screen, Screen::Buy(Stock::Witch));
+        assert_eq!(store.deals(town.view()).len(), goods);
+        store.key(StoreKey::Escape, &mut town);
+        assert_eq!((store.screen, store.marked), (Screen::Main, 16));
     }
 
     #[test]
@@ -1285,6 +1450,38 @@ mod tests {
         assert_eq!(store.key(StoreKey::Escape, &mut town), StoreEvent::Chosen);
         assert_eq!((store.screen, store.marked), (Screen::Main, 14));
         assert_eq!(store.key(StoreKey::Escape, &mut town), StoreEvent::Leave);
+    }
+
+    #[test]
+    fn a_quick_click_sells_without_asking_but_never_buys() {
+        let mut visit = Visit::new(1000);
+        let sword = d1_core::item_data::base("short_sword");
+        let sword = Item::known(sword, &mut Rng::new(1));
+        visit.hero.inventory.auto_place(sword).unwrap();
+        let mut town = visit.town();
+        let mut store = Store::new(Keeper::Smith, town.view());
+        store.open(Screen::Sell(Buyer::Smith), town.view());
+        let goods = store.deals(town.view()).len();
+        store.quick_click(at(200.0, 5), VIEW, &mut town);
+        assert_eq!(store.over, None);
+        assert_eq!(store.deals(town.view()).len(), goods - 1);
+        assert!(town.hero.inventory.gold() > 1000);
+        store.open(Screen::Buy(Stock::Smith), town.view());
+        store.quick_click(at(200.0, 5), VIEW, &mut town);
+        assert!(matches!(store.over, Some(Over::Confirm(Deal::Buy(..)))));
+    }
+
+    #[test]
+    fn every_pit_difficulty_fits_above_back() {
+        let mut page = Page::default();
+        pit_page(&mut page);
+        let rows: Vec<usize> = page.lines.iter().map(|l| l.row).collect();
+        let last = *rows.iter().filter(|&&r| r != BACK_ROW).max().unwrap();
+        assert!(last + 2 <= BACK_ROW, "a line at row {last} crowds BACK");
+        let mut sorted = rows.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), rows.len(), "two lines on one row");
     }
 
     #[test]
@@ -1367,6 +1564,32 @@ mod tests {
             .iter()
             .find(|l| l.choice == Some(wanted))
             .map(|l| l.row)
+    }
+
+    #[test]
+    fn a_classic_town_has_only_the_menus_of_the_original() {
+        let ours = [
+            (Keeper::Elder, Screen::Bounty),
+            (Keeper::Boy, Screen::Lucky),
+            (Keeper::Tavern, Screen::Rest),
+            (Keeper::Healer, Screen::Buy(Stock::Witch)),
+        ];
+        let offers = |store: &Store, visit: &mut Visit, wanted: Choice| {
+            let page = store.page(visit.town().view());
+            page.lines.iter().any(|l| l.choice == Some(wanted))
+        };
+        for classic in [false, true] {
+            let mut visit = Visit::new(1000);
+            visit.classic = classic;
+            for (keeper, screen) in ours {
+                let store = Store::new(keeper, visit.town().view());
+                let there = offers(&store, &mut visit, Choice::Open(screen));
+                assert_eq!(there, !classic, "{keeper:?}");
+            }
+            let witch = Store::new(Keeper::Witch, visit.town().view());
+            let buy = Choice::Open(Screen::Buy(Stock::Witch));
+            assert!(offers(&witch, &mut visit, buy));
+        }
     }
 
     #[test]

@@ -225,6 +225,29 @@ impl Gpu {
         })
     }
 
+    /// Makes the whole window black.
+    pub fn show_black(&mut self) {
+        let Some(mut frame) = self.begin_frame() else {
+            return;
+        };
+        frame
+            .encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("black"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &frame.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+        self.end_frame(frame);
+    }
+
     /// Sends the frame's commands to the GPU and shows the result.
     pub fn end_frame(&self, frame: Frame) {
         self.queue.submit([frame.encoder.finish()]);

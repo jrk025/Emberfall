@@ -91,6 +91,11 @@ impl Automap {
         self.explored = explored;
     }
 
+    /// Marks every tile explored.
+    pub(crate) fn explore_all(&mut self) {
+        self.explored.fill(true);
+    }
+
     /// Whether the player has explored tile `(x, y)`.
     pub fn is_explored(&self, x: i32, y: i32) -> bool {
         index(x, y).is_some_and(|i| self.explored[i])

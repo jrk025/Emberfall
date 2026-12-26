@@ -561,7 +561,15 @@ impl Blood {
             let size = puff.size * (0.6 + 0.9 * part);
             let corner = [at.x - size / 2.0, at.y - puff.height - size / 2.0];
             let [r, g, b] = color(puff.kind, puff.at);
-            batch.puff(corner, size, [r, g, b, (95.0 * (1.0 - part)) as u8]);
+            // Its size gives it a shape of its own.
+            let own = (puff.size * 25.0) as u8;
+            let alpha = (150.0 * (1.0 - part)) as u8;
+            batch.smoke(
+                corner.map(f32::round),
+                [size as u16; 2],
+                own,
+                [r, g, b, alpha],
+            );
         }
         for drop in self.drops.iter().filter(|drop| drop.wait <= 0.0) {
             let [r, g, b] = color(drop.kind, drop.at);
@@ -569,9 +577,10 @@ impl Blood {
             for (back, part) in [(0.03, 0.55), (0.015, 0.8), (0.0, 1.0)] {
                 let at = world_point(drop.at - drop.speed * back);
                 let height = drop.height - drop.rising * back;
-                let size = drop.size * part;
+                // One to three of the pictures' own pixels.
+                let size = (drop.size * part * 0.6).round().max(1.0);
                 let corner = [at.x - size / 2.0, at.y - height - size / 2.0];
-                batch.puff(corner, size, [r, g, b, 235]);
+                batch.rect(corner.map(f32::round), [size; 2], [r, g, b, 255]);
             }
         }
     }

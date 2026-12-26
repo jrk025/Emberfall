@@ -48,7 +48,9 @@ $texts = foreach ($text in $users.Keys) {
     "$line`n$($users[$text] -join ', ')`n$line`n`n$text`n"
 }
 $head = "Emberfall is built with these libraries. Thank you to everyone who made them!`n"
-$all = (@($head) + $list + @("") + $texts) -join "`n"
+# The console's letters have a license of their own.
+$font = [IO.File]::ReadAllText("$PWD\crates\render\src\plain_font.txt").Replace("`r`n", "`n")
+$all = (@($head) + $list + @("") + $texts + @("$line`n$font")) -join "`n"
 [IO.File]::WriteAllText("$folder\LICENSES.txt", $all.Replace("`n", "`r`n"))
 
 Compress-Archive -Path $folder -DestinationPath $zip

@@ -1,7 +1,9 @@
-//! Embeds the icon into the Windows program. The resource file is simple
-//! enough to write here, so no resource compiler is needed.
+//! Tells the program its build number, and embeds the icon into the Windows
+//! program. The resource file is simple enough to write here, so no resource
+//! compiler is needed.
 
 use std::path::Path;
+use std::process::Command;
 
 /// Our icon, drawn by `tools/icon/make_icon.py`.
 const ICON: &str = "emberfall.ico";
@@ -13,6 +15,7 @@ const ICON_GROUP: u16 = 14;
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed={ICON}");
+    println!("cargo::rustc-env=EMBERFALL_BUILD={}", build_number());
     let is = |name: &str, wanted: &str| std::env::var(name).is_ok_and(|v| v == wanted);
     if !is("CARGO_CFG_TARGET_OS", "windows") || !is("CARGO_CFG_TARGET_ENV", "msvc") {
         return;
@@ -22,6 +25,28 @@ fn main() {
     let file = Path::new(&folder).join("emberfall.res");
     std::fs::write(&file, resources(&icon)).expect("the build folder can be written to");
     println!("cargo::rustc-link-arg-bins={}", file.display());
+}
+
+/// How many commits this is built from, and the last one's short name.
+fn build_number() -> String {
+    let git = |args: &[&str]| {
+        let output = Command::new("git").args(args).output().ok()?;
+        let text = String::from_utf8(output.stdout).ok()?;
+        output.status.success().then(|| text.trim().to_string())
+    };
+    // It grows with every commit.
+    if let Some(log) = git(&["rev-parse", "--git-path", "logs/HEAD"])
+        && Path::new(&log).exists()
+    {
+        println!("cargo::rerun-if-changed={log}");
+    }
+    match (
+        git(&["rev-list", "--count", "HEAD"]),
+        git(&["rev-parse", "--short", "HEAD"]),
+    ) {
+        (Some(count), Some(commit)) => format!("{count} ({commit})"),
+        _ => "unknown".into(),
+    }
 }
 
 /// The resource file for the icon file `icon`.

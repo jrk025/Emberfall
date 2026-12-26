@@ -15,17 +15,6 @@ pub enum DisplayMode {
     Classic,
 }
 
-/// How the classic 640×480 picture is enlarged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub enum ClassicScaling {
-    /// Only whole-number factors (2×, 3×...): every original pixel becomes an
-    /// equal square block. Pixel-perfect, but may leave wider black bars.
-    #[default]
-    Integer,
-    /// Fill the screen height exactly, blending neighbouring pixels.
-    Smooth,
-}
-
 /// A rectangle on screen, in pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScreenRect {
@@ -53,16 +42,12 @@ pub fn widescreen_view_size(screen: (u32, u32), zoom: u32) -> (f32, f32) {
 }
 
 /// Where the 640×480 picture goes on a `screen`-sized window in classic mode.
-pub fn classic_rect(screen: (u32, u32), scaling: ClassicScaling) -> ScreenRect {
+pub fn classic_rect(screen: (u32, u32)) -> ScreenRect {
     let (cw, ch) = (CLASSIC_SIZE.0 as f32, CLASSIC_SIZE.1 as f32);
     let (sw, sh) = (screen.0 as f32, screen.1 as f32);
-    let scale = match scaling {
-        ClassicScaling::Integer => (screen.0 / CLASSIC_SIZE.0)
-            .min(screen.1 / CLASSIC_SIZE.1)
-            .max(1) as f32,
-        ClassicScaling::Smooth => (sw / cw).min(sh / ch),
-    };
-    let (width, height) = (cw * scale, ch * scale);
+    let scale = (sw / cw).min(sh / ch);
+    // Rounded, or a height of 1009.0001 pixels would begin above the window.
+    let (width, height) = ((cw * scale).round(), (ch * scale).round());
     ScreenRect {
         x: ((sw - width) / 2.0).floor(),
         y: ((sh - height) / 2.0).floor(),
@@ -91,21 +76,16 @@ mod tests {
     }
 
     #[test]
-    fn classic_integer_scaling_at_1080p() {
-        let r = classic_rect((1920, 1080), ClassicScaling::Integer);
-        assert_eq!((r.width, r.height), (1280.0, 960.0));
-        assert_eq!((r.x, r.y), (320.0, 60.0));
-    }
-
-    #[test]
-    fn classic_smooth_scaling_fills_the_height() {
-        let r = classic_rect((1920, 1080), ClassicScaling::Smooth);
+    fn the_classic_view_fills_the_height() {
+        let r = classic_rect((1920, 1080));
         assert_eq!((r.width, r.height), (1440.0, 1080.0));
         assert_eq!((r.x, r.y), (240.0, 0.0));
         // 16:10 and ultrawide keep 4:3 with side bars.
-        let r = classic_rect((1920, 1200), ClassicScaling::Smooth);
+        let r = classic_rect((1920, 1200));
         assert_eq!((r.width, r.height), (1600.0, 1200.0));
-        let r = classic_rect((3440, 1440), ClassicScaling::Integer);
+        let r = classic_rect((3440, 1440));
         assert_eq!((r.width, r.height, r.x), (1920.0, 1440.0, 760.0));
+        // A maximized window: nothing is lost to rounding.
+        assert_eq!(classic_rect((1920, 1009)).y, 0.0);
     }
 }

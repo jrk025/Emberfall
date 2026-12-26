@@ -73,7 +73,6 @@ pub struct Blitter {
     bind_group_layout: wgpu::BindGroupLayout,
     pipelines: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     params: wgpu::Buffer,
-    nearest: wgpu::Sampler,
     linear: wgpu::Sampler,
 }
 
@@ -127,28 +126,24 @@ impl Blitter {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let sampler = |filter, label| {
-            device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some(label),
-                mag_filter: filter,
-                min_filter: filter,
-                ..Default::default()
-            })
-        };
+        let linear = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("linear"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         Blitter {
             shader,
             layout,
             bind_group_layout,
             pipelines: HashMap::new(),
             params,
-            nearest: sampler(wgpu::FilterMode::Nearest, "nearest"),
-            linear: sampler(wgpu::FilterMode::Linear, "linear"),
+            linear,
         }
     }
 
     /// Records a pass that clears `target` to black and draws `source` into
-    /// the `dest` rectangle. `smooth` uses linear filtering instead of
-    /// nearest-neighbor. Only one blit per frame is supported.
+    /// the `dest` rectangle. Only one blit per frame is supported.
     pub fn draw(
         &mut self,
         gpu: &Gpu,
@@ -156,7 +151,6 @@ impl Blitter {
         target: RenderTarget<'_>,
         source: &OffscreenTarget,
         dest: ScreenRect,
-        smooth: bool,
     ) {
         let params = Params {
             target_size: [target.size.0 as f32, target.size.1 as f32],
@@ -179,11 +173,7 @@ impl Blitter {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Sampler(if smooth {
-                        &self.linear
-                    } else {
-                        &self.nearest
-                    }),
+                    resource: wgpu::BindingResource::Sampler(&self.linear),
                 },
             ],
         });

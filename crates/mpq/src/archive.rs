@@ -198,6 +198,8 @@ impl<R: Read + Seek> Archive<R> {
             if flags.is_compressed() && data.len() < expected {
                 data = decompress_sector(&data, expected, flags, name)?;
             }
+            // The end of Hellfire's gendata\logo.smk is padded.
+            data.truncate(expected);
             if data.len() != expected {
                 return Err(MpqError::Corrupt(format!(
                     "{name}: sector {sector} is {} bytes, expected {expected}",

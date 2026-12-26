@@ -3,13 +3,12 @@
 //! some keys.
 
 use d1_core::light_field::LightLook;
-use d1_render::layout::{
-    CLASSIC_SIZE, ClassicScaling, DisplayMode, ScreenRect, auto_world_zoom, classic_rect,
-};
+use d1_render::layout::{CLASSIC_SIZE, DisplayMode, ScreenRect, auto_world_zoom, classic_rect};
 use d1_ui::control_panel::PANEL_SIZE;
 use serde::{Deserialize, Serialize};
 
 use crate::files::SaveFolder;
+use crate::keys::KeyChoice;
 
 /// The settings file's name.
 pub const FILE: &str = "settings.ron";
@@ -38,6 +37,9 @@ pub struct Settings {
     /// Don't ask GitHub at start whether a newer Emberfall is out.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_update_check: bool,
+    /// Discord says "Developer build". Only in the file, not in the options.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub developer: bool,
 }
 
 /// How loud each kind of sound is, from 0 to [`d1_audio::MAX_VOLUME`].
@@ -163,8 +165,6 @@ pub struct DisplaySettings {
     pub windowed_size: (u32, u32),
     /// Widescreen or classic 4:3.
     pub display_mode: DisplayMode,
-    /// How classic mode is scaled up.
-    pub classic_scaling: ClassicScaling,
     /// World zoom in widescreen mode; `None` = automatic.
     pub world_zoom: Option<u32>,
     /// Size of UI and overlay text; `None` = automatic.
@@ -247,7 +247,6 @@ impl Default for DisplaySettings {
             fullscreen_size: (1920, 1080),
             windowed_size: (1280, 720),
             display_mode: DisplayMode::Widescreen,
-            classic_scaling: ClassicScaling::Integer,
             world_zoom: None,
             ui_scale: None,
             vsync: true,
@@ -284,11 +283,10 @@ const WINDOW_MODES: [WindowMode; 3] = [
 /// The views as the menu goes through them: widescreen comes with the
 /// pictures' pixels as sharp blocks or smoothed into slopes, classic 4:3 in
 /// sharp blocks or scaled smoothly.
-const VIEWS: [(DisplayMode, ClassicScaling, bool); 4] = [
-    (DisplayMode::Widescreen, ClassicScaling::Integer, false),
-    (DisplayMode::Widescreen, ClassicScaling::Integer, true),
-    (DisplayMode::Classic, ClassicScaling::Integer, false),
-    (DisplayMode::Classic, ClassicScaling::Smooth, false),
+const VIEWS: [(DisplayMode, bool); 3] = [
+    (DisplayMode::Widescreen, false),
+    (DisplayMode::Widescreen, true),
+    (DisplayMode::Classic, false),
 ];
 
 /// The entry after `current` in `options`, or the one before it, if not
@@ -321,7 +319,6 @@ impl DisplaySettings {
             fullscreen_size,
             windowed_size,
             display_mode,
-            classic_scaling,
             world_zoom,
             ui_scale,
             vsync,
@@ -382,17 +379,10 @@ impl DisplaySettings {
         }
     }
 
-    /// Widescreen → classic 4:3 in sharp blocks → classic, smooth, or back.
+    /// Widescreen → widescreen with smooth pictures → classic 4:3, or back.
     pub fn step_view(&mut self, forward: bool) {
-        let now = match self.display_mode {
-            DisplayMode::Widescreen => VIEWS[usize::from(self.smooth_pictures)],
-            DisplayMode::Classic => (DisplayMode::Classic, self.classic_scaling, false),
-        };
-        let scaling;
-        (self.display_mode, scaling, self.smooth_pictures) = step_in(&VIEWS, now, forward);
-        if self.display_mode == DisplayMode::Classic {
-            self.classic_scaling = scaling;
-        }
+        let now = (self.display_mode, self.smooths_pictures());
+        (self.display_mode, self.smooth_pictures) = step_in(&VIEWS, now, forward);
     }
 
     /// The pictures are smoothed now (see `smooth_pictures`): only in
@@ -403,11 +393,10 @@ impl DisplaySettings {
 
     /// The view for the options menu.
     pub fn view_name(&self) -> &'static str {
-        match (self.display_mode, self.classic_scaling) {
-            (DisplayMode::Widescreen, _) if self.smooth_pictures => "WIDE SMOOTH",
-            (DisplayMode::Widescreen, _) => "WIDE",
-            (DisplayMode::Classic, ClassicScaling::Integer) => "4:3 SHARP",
-            (DisplayMode::Classic, ClassicScaling::Smooth) => "4:3 SMOOTH",
+        match self.display_mode {
+            DisplayMode::Widescreen if self.smooth_pictures => "WIDE SMOOTH",
+            DisplayMode::Widescreen => "WIDE",
+            DisplayMode::Classic => "4:3",
         }
     }
 
@@ -468,7 +457,7 @@ impl DisplaySettings {
                     size: (screen.0 as f32 / scale, screen.1 as f32 / scale),
                 }
             }
-            DisplayMode::Classic => classic_frame(classic_rect(screen, self.classic_scaling)),
+            DisplayMode::Classic => self.menu_frame(screen),
         }
     }
 
@@ -482,22 +471,9 @@ impl DisplaySettings {
         }
     }
 
-    /// How the 640×480 menus are scaled on a `screen`-sized window: like the
-    /// classic view, but if whole-number scaling leaves more than a quarter
-    /// of the height empty, they are scaled smoothly to fill it.
-    pub fn menu_scaling(&self, screen: (u32, u32)) -> ClassicScaling {
-        let filled = classic_rect(screen, ClassicScaling::Integer).height;
-        let possible = classic_rect(screen, ClassicScaling::Smooth).height;
-        if filled < 0.75 * possible {
-            ClassicScaling::Smooth
-        } else {
-            self.classic_scaling
-        }
-    }
-
     /// Where the menus are on a `screen`-sized window.
     pub fn menu_frame(&self, screen: (u32, u32)) -> UiFrame {
-        classic_frame(classic_rect(screen, self.menu_scaling(screen)))
+        classic_frame(classic_rect(screen))
     }
 }
 
@@ -511,8 +487,6 @@ pub struct PlaySettings {
     pub footsteps: bool,
     /// Sounds echo in the dungeon.
     pub echo: bool,
-    /// A picture is shown while the next area loads.
-    pub loading_screens: bool,
     /// Panels slide, menus fade in and the orbs fill up little by little.
     pub animations: bool,
     /// Bars show how much life the monsters have left.
@@ -523,6 +497,29 @@ pub struct PlaySettings {
     pub compare_items: bool,
     /// The side panels have a handle to drag them around the screen.
     pub move_windows: bool,
+    /// Townspeople with news get a gold mark over their head.
+    pub talk_marks: bool,
+    /// A clock of the hero's time played shows in a corner.
+    pub speedrun_clock: bool,
+    /// Plain items on the floor show their names too (off: only magic,
+    /// unique, gold and potions).
+    pub plain_names: bool,
+    /// Playing alone, the game waits while its window isn't in front.
+    pub pause_away: bool,
+    /// A sound rings when a unique item drops.
+    pub unique_sound: bool,
+    /// Gold next to the hero is picked up while walking.
+    pub auto_gold: bool,
+    /// The XP bar is shown above the belt.
+    pub exp_bar: bool,
+    /// Heroes walk faster in town.
+    pub fast_town: bool,
+    /// A potion drunk from the belt is replaced from the pack.
+    pub belt_refill: bool,
+    /// Discord shows what the player is doing.
+    pub discord: bool,
+    /// The keys the player changed; the others are the usual ones.
+    pub keys: Vec<KeyChoice>,
     /// Where the character panel, quest log, inventory, spell book and
     /// stash were moved to, from their original places (UI units), in that
     /// order. A list, so older files with fewer still read.
@@ -537,12 +534,22 @@ impl Default for PlaySettings {
             speed: 0.0,
             footsteps: true,
             echo: true,
-            loading_screens: true,
             animations: true,
             monster_life: true,
             exp_text: true,
             compare_items: true,
             move_windows: false,
+            talk_marks: true,
+            speedrun_clock: false,
+            plain_names: true,
+            pause_away: true,
+            unique_sound: true,
+            auto_gold: true,
+            exp_bar: true,
+            fast_town: false,
+            belt_refill: true,
+            discord: true,
+            keys: Vec::new(),
             window_moves: Vec::new(),
             intro_seen: false,
         }
@@ -553,6 +560,75 @@ impl PlaySettings {
     /// How many times faster than normal the game runs.
     pub fn rate(&self) -> f32 {
         1.0 + 1.5 * self.speed
+    }
+}
+
+/// A classic game is played: the settings as they were before it. Only what
+/// is ours is in here; the window and the view stay as the player likes.
+#[derive(Debug, Clone, Copy)]
+pub struct ClassicGame {
+    smooth_light: bool,
+    sparks: bool,
+    blood: bool,
+    speed: f32,
+    echo: bool,
+    animations: bool,
+    monster_life: bool,
+    exp_text: bool,
+    compare_items: bool,
+    move_windows: bool,
+    talk_marks: bool,
+    speedrun_clock: bool,
+    plain_names: bool,
+    unique_sound: bool,
+    auto_gold: bool,
+    exp_bar: bool,
+    fast_town: bool,
+    belt_refill: bool,
+}
+
+impl ClassicGame {
+    /// Turns everything that is ours off.
+    pub fn begin(display: &mut DisplaySettings, play: &mut PlaySettings) -> ClassicGame {
+        let mut game = ClassicGame {
+            smooth_light: false,
+            sparks: false,
+            blood: false,
+            speed: 0.0,
+            echo: false,
+            animations: false,
+            monster_life: false,
+            exp_text: false,
+            compare_items: false,
+            move_windows: false,
+            talk_marks: false,
+            speedrun_clock: false,
+            plain_names: true,
+            unique_sound: false,
+            auto_gold: false,
+            exp_bar: false,
+            fast_town: false,
+            belt_refill: false,
+        };
+        game.swap(display, play);
+        game
+    }
+
+    /// Puts the settings back as they were.
+    pub fn end(mut self, display: &mut DisplaySettings, play: &mut PlaySettings) {
+        self.swap(display, play);
+    }
+
+    fn swap(&mut self, display: &mut DisplaySettings, play: &mut PlaySettings) {
+        macro_rules! swap {
+            ($from:ident: $($field:ident),*) => {
+                $(std::mem::swap(&mut self.$field, &mut $from.$field);)*
+            };
+        }
+        swap!(display: smooth_light, sparks, blood);
+        swap!(play: speed, echo, animations, monster_life, exp_text, compare_items);
+        swap!(play: move_windows, talk_marks, speedrun_clock, plain_names, unique_sound);
+        swap!(play: auto_gold, exp_bar, fast_town, belt_refill);
     }
 }
 
@@ -598,6 +674,23 @@ mod tests {
     }
 
     #[test]
+    fn a_classic_game_gives_the_settings_back() {
+        let (mut display, mut play) = (DisplaySettings::default(), PlaySettings::default());
+        (play.speed, play.fast_town, display.blood) = (0.5, true, false);
+        let (view, before) = (display.view_name(), (display.clone(), play.clone()));
+        let game = ClassicGame::begin(&mut display, &mut play);
+        assert!(!play.auto_gold && !play.animations && play.speed == 0.0);
+        assert!(!display.smooth_light);
+        assert_eq!(display.view_name(), view, "the player's own");
+        // What isn't ours can be changed meanwhile, and stays so.
+        display.toggle_display_mode();
+        game.end(&mut display, &mut play);
+        assert_eq!(display.display_mode, DisplayMode::Classic);
+        display.toggle_display_mode();
+        assert_eq!((display, play), before);
+    }
+
+    #[test]
     fn a_damaged_settings_file_is_kept_aside() {
         let folder = test_folder("damaged");
         folder.write(FILE, "(display: oops").unwrap();
@@ -624,12 +717,7 @@ mod tests {
         started.display_mode = DisplayMode::Widescreen;
         let mut now = started.clone();
         now.step_view(true);
-        now.step_view(true);
-        now.step_view(true);
-        assert_eq!(
-            now.to_keep(&started, &kept).classic_scaling,
-            ClassicScaling::Smooth
-        );
+        assert!(now.to_keep(&started, &kept).smooth_pictures);
     }
 
     #[test]
@@ -652,14 +740,15 @@ mod tests {
         let all = [
             ("WINDOW", "WIDE", false),
             ("BORDERLESS", "WIDE SMOOTH", true),
-            ("EXCLUSIVE", "4:3 SHARP", false),
-            ("WINDOW", "4:3 SMOOTH", false),
+            ("EXCLUSIVE", "4:3", false),
+            ("WINDOW", "WIDE", false),
         ];
         assert_eq!(seen, all);
-        assert_eq!(s.view_name(), "WIDE");
+        assert_eq!(s.view_name(), "WIDE SMOOTH");
         // Back the other way, and 4:3 by the key keeps the choice for later.
         s.step_view(false);
-        assert_eq!(s.view_name(), "4:3 SMOOTH");
+        s.step_view(false);
+        assert_eq!(s.view_name(), "4:3");
         let mut s = DisplaySettings::default();
         s.step_view(true);
         s.toggle_display_mode();
@@ -669,12 +758,8 @@ mod tests {
     }
 
     #[test]
-    fn menus_fill_most_of_the_window() {
+    fn menus_fill_the_height_of_the_window() {
         let s = DisplaySettings::default();
-        // 2x leaves thin bars at 1080p and stays sharp; 1x would be tiny
-        // at 720p.
-        assert_eq!(s.menu_scaling((1920, 1080)), ClassicScaling::Integer);
-        assert_eq!(s.menu_scaling((1280, 720)), ClassicScaling::Smooth);
         let frame = s.menu_frame((1280, 720));
         assert_eq!(frame.point((160.0, 0.0)), (0.0, 0.0));
         assert_eq!(frame.point((1120.0, 720.0)), (640.0, 480.0));
@@ -716,13 +801,9 @@ mod tests {
         s.toggle_display_mode();
         assert_eq!(s.display_mode, DisplayMode::Classic);
         s.step_view(true);
-        assert_eq!(s.classic_scaling, ClassicScaling::Smooth);
-        s.step_view(true);
         assert_eq!(s.display_mode, DisplayMode::Widescreen);
         s.step_view(false);
-        assert_eq!(s.classic_scaling, ClassicScaling::Smooth);
-        s.step_view(false);
-        assert_eq!(s.classic_scaling, ClassicScaling::Integer);
+        assert_eq!(s.display_mode, DisplayMode::Classic);
     }
 
     #[test]

@@ -6,12 +6,14 @@
 use d1_core::level::GridPos;
 use d1_core::monster::distance;
 use d1_core::object::What;
+use d1_core::speech::HeroLine;
 use d1_core::stash::Stash;
 use d1_core::world::Area;
 
 use super::App;
+use super::party::Party;
 use super::windows::Pane;
-use crate::item_view;
+use crate::item_view::{self, Spot};
 
 /// How far from the stash the hero may stand with it open.
 const REACH: i32 = 2;
@@ -114,6 +116,9 @@ impl App {
     /// or puts down an item, or gold on the gold band.
     pub(super) fn click_stash(&mut self, point: (f32, f32)) {
         let point = self.in_window(Pane::Stash, point);
+        if self.held.is_none() && self.modifiers.shift_key() {
+            return self.take_to_pack(point);
+        }
         let Some(stash) = self.stash.as_mut() else {
             return;
         };
@@ -145,6 +150,79 @@ impl App {
         }
     }
 
+    /// Shift + click on an item of the inventory or the belt: it goes into
+    /// the open stash.
+    pub(super) fn send_to_stash(&mut self, spot: Spot) {
+        let inventory = &mut self.world.player.stats.inventory;
+        let cell = match spot {
+            Spot::Grid(cell) => inventory.grid_item_at(cell),
+            _ => None,
+        };
+        let item = match (cell, spot) {
+            (Some(index), _) => Some(inventory.grid()[index].item.clone()),
+            (None, Spot::Belt(slot)) => inventory.belt(slot).cloned(),
+            _ => None,
+        };
+        let (Some(item), Some(stash)) = (item, self.stash.as_mut()) else {
+            return;
+        };
+        if stash.auto_place(item.clone()).is_err() {
+            self.notice = Some((self.world.ticks(), "THE STASH IS FULL"));
+            return;
+        }
+        match (cell, spot) {
+            (Some(index), _) => drop(inventory.take_from_grid(index)),
+            (None, Spot::Belt(slot)) => drop(inventory.take_from_belt(slot)),
+            _ => {}
+        }
+        self.inventory_sound(&item);
+    }
+
+    /// Shift + click on the open stash at `point` (in its window): the item
+    /// there, or a pile of gold, goes into the inventory.
+    fn take_to_pack(&mut self, point: (f32, f32)) {
+        let Some(stash) = self.stash.as_mut() else {
+            return;
+        };
+        let inventory = &mut self.world.player.stats.inventory;
+        if item_view::on_stash_gold(point) {
+            let Some(pile) = stash.take_gold() else {
+                return;
+            };
+            let left = inventory.add_gold(pile.value);
+            stash.gold += left;
+            if left < pile.value {
+                self.inventory_sound(&pile);
+            } else {
+                self.hero_refuses(HeroLine::CantCarryMore);
+            }
+            return;
+        }
+        let Some(index) = item_view::stash_cell(point).and_then(|cell| stash.item_at(cell)) else {
+            return;
+        };
+        let item = stash.items()[index].item.clone();
+        if inventory.auto_place(item.clone()).is_ok() {
+            stash.take(index);
+            self.inventory_sound(&item);
+        } else {
+            self.hero_refuses(HeroLine::CantCarryMore);
+        }
+    }
+
+    /// Picks up the gold beside the hero after a step (AUTO GOLD). Only
+    /// after a step, so gold put on the ground isn't taken right back.
+    /// shortcut: not for guests in multiplayer, whose host keeps the world;
+    /// upgrade by sending the setting to the host.
+    pub(super) fn check_gold(&mut self) {
+        let here = self.world.player.square();
+        let stepped = std::mem::replace(&mut self.gold_square, here) != here;
+        let guest = matches!(self.party, Some(Party::Guest(_)));
+        if stepped && self.play.auto_gold && !guest {
+            self.world.gather_gold();
+        }
+    }
+
     /// The stash cell under `point` (on the screen) while it is open.
     pub(super) fn stash_hover(&self, point: Option<(f32, f32)>) -> Option<(i32, i32)> {
         let point = point.filter(|_| self.stash_open && self.held.is_none())?;
@@ -154,7 +232,75 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use d1_core::character::Class;
+    use d1_core::difficulty::Difficulty;
+    use d1_core::item::Item;
+    use d1_core::item_data::base;
+    use d1_core::rng::Rng;
+    use winit::keyboard::ModifiersState;
+
+    use super::super::keeping::tests::{app, clean_up};
     use super::*;
+    use crate::files::tests::test_folder;
+
+    #[test]
+    fn shift_moves_items_and_steps_gather_gold() {
+        let folder = test_folder("app-quick");
+        let Some(mut app) = app(&folder, &[]) else {
+            return;
+        };
+        app.start_game(Class::Warrior, "Q".to_string(), Difficulty::Normal, false)
+            .unwrap();
+        app.modifiers = ModifiersState::SHIFT;
+        app.load_stash().unwrap();
+        let ring = Item::known(base("ring"), &mut Rng::new(1));
+        let pack = |app: &App| app.world.player.stats.inventory.clone();
+        app.world
+            .player
+            .stats
+            .inventory
+            .auto_place(ring.clone())
+            .unwrap();
+        let cell = (pack(&app).grid().iter())
+            .find(|g| g.item == ring)
+            .unwrap()
+            .cell;
+        app.send_to_stash(Spot::Grid(cell));
+        assert_eq!(app.stash.as_ref().unwrap().items()[0].item, ring);
+        assert!(pack(&app).grid().iter().all(|g| g.item != ring));
+        // A potion of the belt goes too; an empty place does nothing.
+        let potion = pack(&app).belt(0).cloned();
+        app.send_to_stash(Spot::Belt(0));
+        app.send_to_stash(Spot::Belt(0));
+        let stashed = app.stash.as_ref().unwrap().items().len();
+        assert_eq!(stashed, 1 + usize::from(potion.is_some()));
+
+        // Gold put down beside the hero stays until they take a step.
+        app.check_gold();
+        let purse = pack(&app).gold();
+        let here = app.world.player.square();
+        app.world.drop_item(Item::gold(77), here).unwrap();
+        app.check_gold();
+        assert_eq!(pack(&app).gold(), purse);
+        app.gold_square = (0, 0); // as if they came from elsewhere
+        app.check_gold();
+        assert_eq!(pack(&app).gold(), purse + 77);
+        // Switched off it stays.
+        app.play.auto_gold = false;
+        app.world.drop_item(Item::gold(5), here).unwrap();
+        app.gold_square = (0, 0);
+        app.check_gold();
+        assert_eq!(pack(&app).gold(), purse + 77);
+
+        // A unique item the hero puts down is no new find: it doesn't ring.
+        app.check_uniques();
+        let mut unique = ring;
+        unique.quality = d1_core::item::Quality::Unique;
+        app.held = Some(unique);
+        app.drop_held();
+        assert_eq!((app.held.is_none(), app.uniques_lying), (true, 1));
+        clean_up(&folder);
+    }
 
     #[test]
     fn each_kind_of_hero_has_its_own_stash() {

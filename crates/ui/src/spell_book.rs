@@ -229,7 +229,7 @@ impl SpellBookArt {
         book: &SpellBook,
         page: usize,
         (hero, in_town): (&Character, bool),
-        (current, hotkeys): (Option<(Spell, Source)>, &Hotkeys),
+        (current, hotkeys, names): (Option<(Spell, Source)>, &Hotkeys, &[String]),
     ) {
         let at = |x: f32, y: f32| [book.corner[0] + x, book.corner[1] + y];
         batch.sprite(self.panel, at(0.0, 0.0), Shade::PLAIN);
@@ -251,7 +251,7 @@ impl SpellBookArt {
                 current.is_some_and(|(s, from)| s == choice.0 && from.same_kind(choice.1));
             icons.draw_small(batch, (choice.0, color), is_current, at(ICON.0, top));
             if let Some(key) = hotkey_of(hotkeys, choice) {
-                draw_hotkey(batch, font, key, at(ICON.0 - 3.0, top - 3.0));
+                draw_hotkey(batch, font, &names[key], at(ICON.0 - 3.0, top - 3.0));
             }
             for ([left, right], line) in entry_text(hero, choice).iter().zip(LINES) {
                 let white = TextColor::White;

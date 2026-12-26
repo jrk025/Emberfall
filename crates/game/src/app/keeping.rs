@@ -5,7 +5,7 @@ use d1_core::character::POINT;
 use d1_core::difficulty::Difficulty;
 use d1_core::original::{class_of, find_origins};
 use d1_core::save::{
-    SavedFriend, SavedGame, VERSION, hardest_beaten, is_hardcore, saved_difficulty,
+    SavedFriend, SavedGame, VERSION, hardest_beaten, is_classic, is_hardcore, saved_difficulty,
 };
 use d1_core::shop::Shops;
 use d1_core::world::{Area, SavedArea, World};
@@ -24,6 +24,14 @@ use crate::settings::{Settings, Volumes, WindowMode};
 pub(super) fn cannot_save(why: &str) -> &'static str {
     log::error!("the game can't be saved: {why}");
     "THE GAME CANNOT BE SAVED"
+}
+
+/// Which list of the menu a hero is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeroKind {
+    Alone,
+    Classic,
+    WithOthers,
 }
 
 /// What the menu shows of the hero in `file`, whether they are hardcore,
@@ -68,6 +76,7 @@ impl App {
         areas.insert(0, self.world.save());
         SavedGame {
             version: VERSION,
+            classic: self.classic.is_some(),
             seed: self.seed,
             hero: hero.stats.clone(),
             held: self.held.clone(),
@@ -159,6 +168,7 @@ impl App {
             .new_game_for(self.saved_friend(), difficulty)
             .and_then(|mut next| {
                 next.world.quests.rules = self.world.quests.rules;
+                next.classic = self.classic;
                 next.save_file = self.save_file.clone();
                 next.save_game()?;
                 Ok(next.save_file)
@@ -169,7 +179,9 @@ impl App {
                 if let Err(e) = self.save_stash() {
                     log::error!("the stash can't be saved: {e}");
                 }
-                self.go_on = file.zip(difficulty.next());
+                // The original has only the normal difficulty alone.
+                let next = difficulty.next().filter(|_| self.classic.is_none());
+                self.go_on = file.zip(next);
             }
             Err(e) => {
                 cannot_save(&e);
@@ -204,8 +216,8 @@ impl App {
         }
     }
 
-    /// The heroes who play alone, or `with_others`, the last played first.
-    fn heroes_in_files(&self, with_others: bool) -> Vec<SavedHero> {
+    /// The heroes of this `kind`, the last played first.
+    fn heroes_in_files(&self, kind: HeroKind) -> Vec<SavedHero> {
         let Ok(folder) = self.folder() else {
             return Vec::new();
         };
@@ -213,9 +225,15 @@ impl App {
             let save = read_save(folder, &file);
             // Nobody knows who is in a damaged file: it is listed where its
             // name belongs.
-            let theirs = match &save {
+            let with_others = match &save {
                 Ok(save) => save.with_others,
                 Err(_) => is_for_others(&file),
+            };
+            let ours = save.as_ref().ok().and_then(|save| save.ours.as_ref());
+            let theirs = match ours {
+                _ if with_others => HeroKind::WithOthers,
+                Some(ours) if is_classic(&ours.text) => HeroKind::Classic,
+                _ => HeroKind::Alone,
             };
             let hero = save.map(|save| {
                 let ours = save.ours.as_ref();
@@ -224,9 +242,11 @@ impl App {
                 // A game only the original saved is a Normal one.
                 let difficulty =
                     ours.map_or(Difficulty::Normal, |ours| saved_difficulty(&ours.text));
-                (save.hero, hardcore, beaten, Some(difficulty))
+                // A classic game is always a Normal one: nothing to tell.
+                let difficulty = (kind != HeroKind::Classic).then_some(difficulty);
+                (save.hero, hardcore, beaten, difficulty)
             });
-            (theirs == with_others).then(|| menu_hero(file, hero))
+            (theirs == kind).then(|| menu_hero(file, hero))
         };
         let saves = folder.saves(self.hellfire());
         saves.into_iter().filter_map(read).collect()
@@ -234,13 +254,18 @@ impl App {
 
     /// The saved heroes for the main menu's list.
     pub(super) fn saved_heroes(&self) -> Vec<SavedHero> {
-        self.heroes_in_files(false)
+        self.heroes_in_files(HeroKind::Alone)
+    }
+
+    /// The heroes of classic games: they only play those.
+    pub(super) fn classic_heroes(&self) -> Vec<SavedHero> {
+        self.heroes_in_files(HeroKind::Classic)
     }
 
     /// The heroes for playing with others: those who have done so, and then
     /// those who have only played alone (hardcore heroes only play alone).
     pub(super) fn saved_friends(&self) -> Vec<SavedHero> {
-        let mut friends = self.heroes_in_files(true);
+        let mut friends = self.heroes_in_files(HeroKind::WithOthers);
         let who = |hero: &SavedHero| (hero.name.clone(), hero.looks.as_ref().map(|l| l.class));
         let known: Vec<_> = friends.iter().map(who).collect();
         let hardcore = |hero: &SavedHero| hero.looks.as_ref().is_some_and(|l| l.hardcore);
@@ -325,7 +350,9 @@ impl App {
     pub(super) fn list_heroes_again(&mut self) {
         self.take_over_old_heroes();
         let (heroes, friends) = (self.saved_heroes(), self.saved_friends());
+        let classics = self.classic_heroes();
         if let Some(menu) = &mut self.menu {
+            menu.set_classics(classics);
             menu.set_heroes(heroes, friends);
         }
     }
@@ -421,12 +448,17 @@ impl App {
             return;
         };
         let kept = &self.options.kept;
+        let (mut display, mut play) = (self.settings.clone(), self.play.clone());
+        if let Some(classic) = self.classic {
+            classic.end(&mut display, &mut play);
+        }
         let now = Settings {
-            display: self.settings.to_keep(&self.options.settings, &kept.display),
-            play: self.play.clone(),
+            display: display.to_keep(&self.options.settings, &kept.display),
+            play,
             address: self.address.clone(),
             hellfire: self.options.keep_game.unwrap_or(kept.hellfire),
             no_update_check: kept.no_update_check,
+            developer: kept.developer,
             // Without sound there is nothing to ask.
             volumes: self.audio.as_ref().map_or(kept.volumes, |audio| Volumes {
                 music: audio.volume(Channel::Music),
@@ -439,7 +471,7 @@ impl App {
                 log::warn!("the settings can't be saved: {e}");
             }
             self.options.kept = now;
-            self.options.settings = self.settings.clone();
+            self.options.settings = display;
         }
     }
 
@@ -766,6 +798,52 @@ pub(super) mod tests {
         assert!(!folder.path("single_0.sv").exists());
         assert!(app.save_file.is_none() && !app.menu_values().can_load);
         assert!(app.saved_heroes().is_empty());
+        clean_up(&folder);
+    }
+
+    #[test]
+    fn a_classic_game_has_nothing_of_ours_and_leaves_no_trace() {
+        let folder = test_folder("app-classic");
+        let Some(mut app) = app(&folder, &[]) else {
+            return;
+        };
+        let ours = |app: &App| {
+            let who = |t: &d1_core::towners::Towner| t.data.name.starts_with("Grave");
+            let keeper = app.world.towners.iter().any(who);
+            let chest = (app.world.objects.iter()).any(|o| o.what == d1_core::object::What::Stash);
+            assert_eq!(keeper, chest);
+            chest
+        };
+        let before = (app.settings.clone(), app.play.clone());
+        app.set_classic(true);
+        app.start_game(Class::Warrior, "Al".to_string(), Difficulty::Normal, false)
+            .unwrap();
+        assert!(!ours(&app) && !app.play.auto_gold && !app.settings.smooth_light);
+        // Down, back up and loaded again: still nothing.
+        app.change_area(Area::Dungeon(1), Arrival::Stairs(Stairs::Down))
+            .unwrap();
+        app.save_game().unwrap();
+        app.load_game().unwrap();
+        app.change_area(Area::Town, Arrival::Stairs(Stairs::Up))
+            .unwrap();
+        assert!(!ours(&app) && app.classic.is_some());
+        // The settings file never hears of it.
+        app.save_settings();
+        assert_eq!(crate::settings::Settings::load(&folder).play, before.1);
+        app.save_game().unwrap();
+        app.leave_game(app.menus(d1_ui::menu::Menu::new));
+        assert_eq!((app.settings.clone(), app.play.clone()), before);
+        // They are only in the list of classic games, without a difficulty.
+        assert!(app.saved_heroes().is_empty() && app.saved_friends().is_empty());
+        let classics = app.classic_heroes();
+        assert_eq!(classics.len(), 1);
+        assert_eq!(classics[0].looks.as_ref().unwrap().difficulty, None);
+        app.start_game(Class::Rogue, "Bo".to_string(), Difficulty::Normal, false)
+            .unwrap();
+        assert!(ours(&app));
+        let names = |heroes: Vec<SavedHero>| heroes.into_iter().map(|h| h.name).collect::<Vec<_>>();
+        assert_eq!(names(app.saved_heroes()), ["Bo"]);
+        assert_eq!(names(app.classic_heroes()), ["Al"]);
         clean_up(&folder);
     }
 

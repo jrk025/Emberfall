@@ -280,10 +280,15 @@ is the deepest dungeon level he has visited + 2, at least 6, at most 16.
   staves: half of (the plain price + the spell's charge price) × the share
   of charges used, at least 1.
   Recharging staves is Phase 11.
+* Ours: Pepin's menu has BUY FROM ADRIA, which opens her own list at her
+  prices, to save the long walk.
 * **Pepin (healer)** heals the hero fully for free when talked to. He sells
   a Potion of Healing and a Potion of Full Healing, and more healing
   scrolls, elixirs and rejuvenation potions up to 10–17 items in all.
 * **Cain** identifies an item for 100 gold.
+* Ours: with two or more items on the list, IDENTIFY ALL (Cain) and REPAIR
+  ALL (Griswold) do them all for the sum of the single prices, or none if
+  the hero can't pay for all.
 * **Wirt** shows one magic item for 50 gold: a weapon, armor or jewelry
   item made "good only" with powers between the hero's level and twice it,
   priced at 1.5 × its value (value at most 90,000). He gets a new one when
@@ -319,6 +324,10 @@ Not in the original; DevilutionX has one, and ours works in its own way.
   by repeating its rows of cells. Items are taken and put down with the
   mouse as in the inventory (an item put on one other item swaps with it);
   one dropped at the edge is kept inside.
+- Shift + click moves an item at once: from the inventory or belt to the
+  first free place in the open stash, and from the stash to the inventory. On
+  the gold line it takes one pile. In a shop's list of things to sell, Shift
+  + click sells without asking; buying always asks.
 - Gold is kept as one sum ("GOLD: n" at the top right). Gold put anywhere
   in the stash adds to it; a click on that line takes out one pile (at most
   5000).

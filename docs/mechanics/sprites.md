@@ -27,6 +27,10 @@ Other variants of the same sprite use other TRNs (Corpse Axe:
 `skelaxe\skelt.trn`, Stone Clan: `goatmace\beige.trn`). So every monster
 type's data needs: sprite base name + optional TRN.
 
+In the table of a monster *type*, 255 means black (0), not the palette's white.
+22 of the 65 tables use it, for example for the dark parts of a skeleton's
+shield. In the tables of unique monsters 255 stays as it is.
+
 A TRN applied to an image gives the same colors as drawing the original
 image through a *translated palette*, entry *i* = palette[map[i]]. Our
 renderer uses that: a recolored monster is a different palette row, not a

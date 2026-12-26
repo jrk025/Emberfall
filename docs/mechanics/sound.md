@@ -87,7 +87,7 @@ sound effects (including voices in the original).
 
 | When | Sound |
 |---|---|
-| Walking, on the first and fifth frame of each step (in town too; the original only leaves them out there when its "run in town" option is on, which we don't have) | Footstep |
+| Walking, on the first and fifth frame of each step (in town too, also with FAST TOWN WALK; the original leaves them out with its "run in town" option) | Footstep |
 | Swinging a weapon (the frame the blow lands) | Swing (one of two) |
 | Shooting an arrow | Bow sound |
 | Getting hurt by any hit that doesn't kill (also the small ones that don't make him reel) | The class's "argh" line (one of two) |

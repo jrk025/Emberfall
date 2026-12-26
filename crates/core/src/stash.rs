@@ -68,6 +68,24 @@ impl Stash {
         Ok(taken)
     }
 
+    /// Puts `item` on the first free place, row by row, or gives it back if
+    /// there is none. Gold goes to the gold sum.
+    #[allow(clippy::result_large_err)] // the error is the item, given back
+    pub fn auto_place(&mut self, item: Item) -> Result<(), Item> {
+        let (w, h) = item.size();
+        let free = |&(x, y): &(i32, i32)| {
+            (y..y + h).all(|y| (x..x + w).all(|x| self.item_at((x, y)).is_none()))
+        };
+        let spot = (0..=STASH_HEIGHT - h)
+            .flat_map(|y| (0..=STASH_WIDTH - w).map(move |x| (x, y)))
+            .find(free);
+        match spot {
+            Some(at) => self.put(item, at).map(|_| ()),
+            None if item.is_gold() => self.put(item, (0, 0)).map(|_| ()),
+            None => Err(item),
+        }
+    }
+
     /// Takes a pile of gold out (as much as one pile holds), if there is
     /// any.
     pub fn take_gold(&mut self) -> Option<Item> {
@@ -116,6 +134,20 @@ mod tests {
         let index = stash.item_at((5, 5)).unwrap();
         assert_eq!(stash.take(index), ring);
         assert_eq!(stash.items().len(), 2);
+    }
+
+    #[test]
+    fn items_find_their_own_place_until_it_is_full() {
+        let mut stash = Stash::default();
+        let shield = item("buckler"); // 2 x 2
+        for _ in 0..25 {
+            assert_eq!(stash.auto_place(shield.clone()), Ok(()));
+        }
+        assert_eq!(stash.auto_place(shield.clone()), Err(shield));
+        assert_eq!(stash.items().len(), 25);
+        // Gold needs no place.
+        assert_eq!(stash.auto_place(Item::gold(70)), Ok(()));
+        assert_eq!(stash.gold, 70);
     }
 
     #[test]

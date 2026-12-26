@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use d1_render::SpriteBatch;
 use d1_render::font::LINE_HEIGHT;
-use d1_render::layout::{ClassicScaling, DisplayMode};
+use d1_render::layout::DisplayMode;
 
 use d1_render::DebugFont;
 
@@ -59,10 +59,7 @@ pub fn lines(info: &OverlayInfo<'_>) -> Vec<String> {
     };
     let mode = match s.display_mode {
         DisplayMode::Widescreen => format!("WIDESCREEN ZOOM {}X", info.world_zoom),
-        DisplayMode::Classic => match s.classic_scaling {
-            ClassicScaling::Integer => "CLASSIC 4:3 INTEGER".to_string(),
-            ClassicScaling::Smooth => "CLASSIC 4:3 SMOOTH".to_string(),
-        },
+        DisplayMode::Classic => "CLASSIC 4:3".to_string(),
     };
     let window = match s.window_mode {
         WindowMode::Windowed => "WINDOWED",

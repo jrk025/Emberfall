@@ -171,6 +171,16 @@ impl Inventory {
         self.belt.get_mut(slot)?.take()
     }
 
+    /// Fills the empty belt slot `slot` with an item of kind `base` from the
+    /// grid, if there is one.
+    pub fn refill_belt(&mut self, slot: usize, base: usize) {
+        if let Some(place @ None) = self.belt.get_mut(slot)
+            && let Some(i) = self.grid.iter().position(|g| g.item.base == base)
+        {
+            *place = Some(self.grid.remove(i).item);
+        }
+    }
+
     /// Every item carried: worn, in the grid and in the belt.
     pub fn all_items(&self) -> impl Iterator<Item = &Item> {
         let grid = self.grid.iter().map(|g| &g.item);

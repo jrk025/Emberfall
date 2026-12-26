@@ -121,7 +121,7 @@ impl App {
         if self.in_interlude() {
             self.input.left_button(false);
             if self.gamepad.pad.take_events().iter().any(|&(_, down)| down) {
-                self.skip_interlude();
+                self.skip_movie();
             }
             return;
         }

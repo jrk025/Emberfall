@@ -18,6 +18,7 @@ mod glow;
 mod gpu;
 mod indexed;
 pub mod layout;
+pub mod plain_font;
 mod sprites;
 mod stain;
 
@@ -27,6 +28,7 @@ pub use font::DebugFont;
 pub use glow::{Glow, Look};
 pub use gpu::{Frame, Gpu, GpuError};
 pub use indexed::{GpuImage, IndexedImageRenderer};
+pub use plain_font::PlainFont;
 pub use sprites::{
     ATLAS_SIZE, AtlasFull, AtlasMark, FIELD_SIZE, Instance, LIGHT_LEVELS, Lit, RECOLORS,
     RenderTarget, Shade, SpriteBatch, SpriteHandle, SpriteRenderer, View,

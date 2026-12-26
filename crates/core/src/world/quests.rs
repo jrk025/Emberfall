@@ -60,6 +60,32 @@ impl World {
         }
     }
 
+    /// Would talking to townsperson `index` now start a quest line (their
+    /// "!" mark)? Tried on a copy, so nothing changes.
+    pub fn has_news(&self, index: usize) -> bool {
+        let Some(who) = self
+            .towners
+            .get(index)
+            .and_then(|t| Townsperson::of(&t.data.name))
+        else {
+            return false;
+        };
+        // Cows always moo; the rest only greet.
+        if matches!(
+            who,
+            Townsperson::Cow | Townsperson::GraveKeeper | Townsperson::Farnham | Townsperson::Wirt
+        ) {
+            return false;
+        }
+        matches!(self.clone().talk_with(index), Talk::Says(_))
+    }
+
+    /// Is Cain's bounty done and waiting for its reward (his "?" mark)?
+    pub fn bounty_ready(&self) -> bool {
+        let hero = &self.player.stats;
+        hero.bounty.as_ref().is_some_and(|b| b.is_done(hero))
+    }
+
     /// Ogden (townsperson `index`): the hero's welcome home (once, as in the
     /// original; then his menu), then King Leoric and his sign.
     fn ogden_talks(&mut self, index: usize, at: GridPos) -> Option<&'static str> {
@@ -630,6 +656,18 @@ mod tests {
             assert_eq!(world.towner_at(square), None);
             assert!(!world.map.occupied[i], "nobody lies there");
         }
+    }
+
+    #[test]
+    fn the_news_mark_shows_until_the_news_is_told() {
+        let mut world = town();
+        let ogden = person(&world, "Ogden");
+        assert!(world.has_news(ogden), "his welcome is news");
+        let _ = world.talk_with(ogden);
+        assert!(!world.has_news(ogden), "told: no more mark");
+        let cain = person(&world, "Cain");
+        assert!(!world.has_news(cain));
+        assert!(!world.bounty_ready());
     }
 
     #[test]

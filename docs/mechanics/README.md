@@ -33,6 +33,7 @@ How we use these:
 | `quest-levels.md` | Quest levels, red portals, level 16, Diablo and the ending |
 | `hellfire.md` | What the add-on changes, and its files |
 | `cutscenes.md` | Loading screens and movies |
+| `classic.md` | Our own: the classic game |
 | `blood.md` | Our own: blood of dying monsters on floors and walls |
 | `sound.md` | Sound effects, music, loudness and side by distance |
 | `ui.md` | The UI art, fonts, and where things sit on each panel and menu |

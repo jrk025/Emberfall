@@ -127,6 +127,19 @@ impl World {
         self.objects.iter().position(|o| o.is_on(square))
     }
 
+    /// Whether the player can see an object on `square`. In town all is
+    /// known. A closed door is also seen with the floor beside it: a wall
+    /// straight ahead never counts as visible itself (see `Vision::look`).
+    pub fn sees_object(&self, square: GridPos) -> bool {
+        let (x, y) = square;
+        self.area == Area::Town
+            || self.vision.is_visible(square)
+            || self.map.level.flags(square).blocks_light()
+                && [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+                    .into_iter()
+                    .any(|p| !self.map.level.flags(p).blocks_light() && self.vision.is_visible(p))
+    }
+
     /// The object a click on `square` is aimed at, the original's way:
     /// first one just in front whose picture sticks up over the square,
     /// then one on the square itself, then one diagonally in front. Only
@@ -135,12 +148,10 @@ impl World {
     pub fn object_at_click(&self, square: GridPos, right_half: bool) -> Option<usize> {
         let (x, y) = square;
         let side = if right_half { (x + 1, y) } else { (x, y + 1) };
-        let town = self.area == Area::Town;
         let usable = |p: GridPos, bit: u8| {
             let i = self.objects.iter().position(|o| o.square == p)?;
             let o = &self.objects[i];
-            let seen = town || self.vision.is_visible(p);
-            (o.can_use() && o.data().select & bit != 0 && seen).then_some(i)
+            (o.can_use() && o.data().select & bit != 0 && self.sees_object(p)).then_some(i)
         };
         usable((x + 1, y + 1), 2)
             .or_else(|| usable((x, y), 1))
@@ -291,7 +302,11 @@ impl World {
                 let seed = u64::from(self.rng.next_u32()) ^ self.objects[index].seed;
                 let mut dice = self.rng.others(seed);
                 let found = &mut self.player.stats.found_uniques;
-                let item = object_item(pick, (depth, self.quests.difficulty), found, &mut dice);
+                let mut item = object_item(pick, (depth, self.quests.difficulty), found, &mut dice);
+                // The MORE GOLD rule counts for chests and barrels too.
+                if self.quests.rules.more_gold && item.is_gold() {
+                    item.set_gold(2 * item.value);
+                }
                 let _ = self.drop_item(item, at);
             }
             Outcome::Skeleton => self.raise_skeleton(at),
@@ -902,11 +917,11 @@ mod tests {
     use d1_formats::PillarFlags;
 
     /// Open floor on dungeon level `depth`, the hero on (10, 10). Pillars
-    /// 537 and 539 (closed Catacombs doors) are solid.
+    /// 537 and 539 (closed Catacombs doors) are solid and stop light.
     fn floor(depth: u8) -> World {
         let mut flags = vec![PillarFlags(0); 600];
-        flags[537] = PillarFlags(1);
-        flags[539] = PillarFlags(1);
+        flags[537] = PillarFlags(3);
+        flags[539] = PillarFlags(3);
         let level = Level::filled(13, flags);
         let mut world = World::town(level, Vec::<TownerData>::new(), (10, 10), 3);
         world.area = Area::Dungeon(depth);
@@ -1054,6 +1069,21 @@ mod tests {
         world.objects.push(o);
         let index = world.objects.len() - 1;
         assert!(!world.map.walkable((14, 10)), "closed");
+        // Straight in front of it, near and farther away.
+        assert!(world.map.level.flags((14, 10)).blocks_light());
+        for x in [13, 11] {
+            world.walk_to((x, 10));
+            settle(&mut world);
+            assert_eq!(world.player.square(), (x, 10));
+            assert_eq!(world.object_at_click((14, 10), false), Some(index));
+        }
+        world.walk_to((13, 10));
+        settle(&mut world);
+        let east = crate::direction::Direction::toward((13, 10), (14, 10));
+        assert_eq!(
+            world.target(east.unwrap()),
+            Some(super::super::Target::Object(index))
+        );
         world.operate(index);
         settle(&mut world);
         assert!(world.map.walkable((14, 10)), "opened");

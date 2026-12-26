@@ -25,7 +25,7 @@ use crate::monster_ai::{self, Effect, Surroundings, grid_index};
 use crate::monster_data::{Ability, Ai, Drops};
 use crate::object::{Object, ShrineKind};
 use crate::path::{Terrain, step};
-use crate::player::{Player, PlayerEvent};
+use crate::player::{FAST_PACE, Player, PlayerEvent, WALK_PACE};
 use crate::quest::{QuestId, Quests, Status};
 use crate::quest_level::QuestLevel;
 use crate::rng::{Dice, Rng};
@@ -494,6 +494,8 @@ pub struct World {
     /// The monsters stand still, frozen as they are (while a text box is
     /// open in a game alone). Not saved.
     pub monsters_wait: bool,
+    /// Heroes walk twice as fast in town (FAST TOWN WALK). Not saved.
+    pub fast_town: bool,
     /// The quest monster line being spoken until the game reports it over
     /// ([`World::speech_over`]).
     speaking: Option<&'static str>,
@@ -583,6 +585,7 @@ impl World {
             monster_line: None,
             greeting: None,
             monsters_wait: false,
+            fast_town: false,
             speaking: None,
             attack_target: None,
             objects: Vec::new(),
@@ -850,6 +853,26 @@ impl World {
         }
     }
 
+    /// Picks up the gold on the hero's square and the squares around it,
+    /// without a click. Gold that doesn't fit stays where it is.
+    pub fn gather_gold(&mut self) {
+        if self.player.is_down() {
+            return;
+        }
+        let here = self.player.square();
+        let near: Vec<GridPos> = (self.items.iter())
+            .filter(|f| f.item.is_gold() && distance(here, f.square) <= 1)
+            .map(|f| f.square)
+            .collect();
+        for square in near {
+            // (Asked first, so a full pack doesn't clink at every step.)
+            if self.player.stats.inventory.clone().add_gold(1) > 0 {
+                return;
+            }
+            self.take_item_at(square);
+        }
+    }
+
     /// Takes every monster away but the bosses: the unique ones and
     /// Diablo (who is a monster kind of his own, not a unique), alone
     /// (for trying them out).
@@ -883,6 +906,34 @@ impl World {
         let hero = std::mem::replace(&mut self.player, Player::new(start)).stats;
         self.player.stats = hero;
         self.look_around();
+    }
+
+    /// Takes the stash chest and the grave keeper out of town: a classic game
+    /// has neither. (A saved town gets them back when it is read.)
+    pub fn make_classic(&mut self) {
+        if self.area != Area::Town {
+            return;
+        }
+        use crate::talk::Townsperson;
+        let of_pit = |t: &Towner| Townsperson::of(&t.data.name) == Some(Townsperson::GraveKeeper);
+        for square in
+            (self.towners.iter().filter(|t| of_pit(t))).flat_map(|t| t.data.blocked_squares())
+        {
+            if let Some(i) = WalkMap::index(square) {
+                self.map.occupied[i] = false;
+            }
+        }
+        self.towners.retain(|t| !of_pit(t));
+        self.objects
+            .retain(|o| o.what != crate::object::What::Stash);
+        self.refresh_object_squares();
+    }
+
+    /// Debug: puts the whole level on the automap.
+    pub fn explore_map(&mut self) {
+        if let Some(automap) = &mut self.automap {
+            automap.explore_all();
+        }
     }
 
     /// Takes every monster, body and arrow away (a peaceful level).
@@ -1302,6 +1353,8 @@ impl World {
     fn hero_acts(&mut self) -> (Option<PlayerEvent>, Option<WorldEvent>) {
         self.chase();
         self.gear_weighs();
+        let fast = self.fast_town && self.area == Area::Town;
+        self.player.pace = if fast { FAST_PACE } else { WALK_PACE };
         let event = self.player.tick(&self.map);
         self.hero_body_sounds();
         let mut result = None;
@@ -2056,6 +2109,20 @@ mod tests {
         world.pick_up(index);
         assert_eq!(run(&mut world, 400), Some(WorldEvent::NoRoom));
         assert!(world.item_on(at).is_some());
+    }
+
+    #[test]
+    fn gold_close_by_is_gathered_and_nothing_else() {
+        let mut world = open_town(vec![]);
+        let purse = world.player.stats.inventory.gold();
+        let potion = Item::known(crate::item_data::base("potion_of_mana"), &mut Rng::new(1));
+        world.drop_item(Item::gold(100), (11, 10)).unwrap();
+        world.drop_item(Item::gold(30), (9, 9)).unwrap();
+        world.drop_item(Item::gold(50), (12, 10)).unwrap();
+        world.drop_item(potion, (10, 11)).unwrap();
+        world.gather_gold();
+        assert_eq!(world.player.stats.inventory.gold(), purse + 130);
+        assert_eq!(world.items.len(), 2, "the far gold and the potion");
     }
 
     #[test]

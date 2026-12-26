@@ -1,5 +1,5 @@
 // Copies an offscreen image (e.g. the classic 640x480 picture) onto a
-// rectangle of the window, with nearest or linear filtering (see blit.rs).
+// rectangle of the window, as sharp as it gets (see blit.rs).
 
 struct Params {
     target_size: vec2<f32>,
@@ -33,5 +33,11 @@ fn vs_main(@builtin(vertex_index) vertex: u32) -> VertexOut {
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    return textureSample(source, source_sampler, in.uv);
+    // Each pixel of the picture stays a sharp block: only where two blocks
+    // meet within one pixel of the window are they mixed.
+    let size = vec2<f32>(textureDimensions(source));
+    let at = in.uv * size;
+    let seam = floor(at + 0.5);
+    let across = clamp((at - seam) / fwidth(at), vec2<f32>(-0.5), vec2<f32>(0.5));
+    return textureSample(source, source_sampler, (seam + across) / size);
 }

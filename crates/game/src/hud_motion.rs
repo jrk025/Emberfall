@@ -72,6 +72,10 @@ pub struct HudMotion {
     pub names: Fade,
     /// The chat's box.
     pub chat: Fade,
+    /// The console.
+    pub console: Fade,
+    /// Seconds gone by for the mark in the console's line.
+    console_clock: f32,
     /// The word "pause".
     pub pause: Fade,
     lit: Vec<(PanelSpot, Fade)>,
@@ -125,6 +129,20 @@ impl HudMotion {
             fade.step(wanted.pointed == Some(*spot), FADING, seconds);
         }
         self.lit.retain(|(_, fade)| fade.shown() > 0.0);
+    }
+
+    /// Lets `seconds` go by for the console. It isn't part of the game, so it
+    /// also slides in a classic game, which has no animations.
+    pub fn step_console(&mut self, open: bool, seconds: f32) {
+        self.console.step(open, SLIDING, seconds);
+        if seconds.is_finite() {
+            self.console_clock = (self.console_clock + seconds) % 600.0;
+        }
+    }
+
+    /// Like [`HudMotion::blink`], for the console.
+    pub fn console_blink(&self) -> bool {
+        self.console_clock % 1.0 < 0.5
     }
 
     /// How full the orbs of life and mana look.
@@ -236,6 +254,20 @@ mod tests {
         assert!(motion.lit().is_empty());
         assert_eq!(motion.character.shown(), 0.0);
         assert_eq!(window_motion(&motion.character, -1.0, true), None);
+    }
+
+    #[test]
+    fn the_console_slides_without_animations_too() {
+        let hero = Character::starting(Class::Warrior);
+        let mut motion = HudMotion::default();
+        motion.step(f32::INFINITY, &hero, &Wanted::default());
+        motion.step_console(true, 0.05);
+        assert!((0.01..0.99).contains(&motion.console.shown()));
+        motion.step_console(true, 0.5);
+        assert_eq!(motion.console.shown(), 1.0);
+        assert!(!motion.console_blink(), "the mark blinks");
+        motion.step_console(false, f32::INFINITY);
+        assert_eq!(motion.console.shown(), 0.0);
     }
 
     #[test]

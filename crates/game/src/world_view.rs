@@ -8,7 +8,7 @@ use d1_assets::Assets;
 use d1_core::character::{ArmorLook, Character, Class, ClassData, WeaponLook};
 use d1_core::dungeon::Theme;
 use d1_core::item_data::School;
-use d1_core::level::{GRID_SIZE, Level, pillar_center};
+use d1_core::level::{GRID_SIZE, GridPos, Level, pillar_center};
 use d1_core::light_field::{Glow, Light};
 use d1_core::math::Vec2;
 use d1_core::monster::{Monster, anim};
@@ -343,6 +343,15 @@ impl AreaSprites {
             (-top).min(TALLEST)
         })
     }
+
+    /// How high townsperson `index` stands over the ground.
+    pub fn towner_height(&self, index: usize) -> f32 {
+        let sprite = self.towners.get(index).and_then(|g| pick(g, 0, 0));
+        sprite.map_or(0.0, |sprite| {
+            let top = top_left(Vec2::new(0.0, 0.0), sprite)[1] + sprite.empty_rows() as f32;
+            -top
+        })
+    }
 }
 
 /// Recolor tables to upload: each table's row in the palette texture and
@@ -442,17 +451,18 @@ fn pick(groups: &Groups, group: usize, frame: u32) -> Option<SpriteHandle> {
 
 /// Adds bodies, heroes (pictures from `sprites_of`), townspeople, monsters
 /// and arrows to this frame's list of standing things. Bodies go first, so
-/// they lie under the others.
+/// they lie under the others. `lit` tells where light falls.
 pub fn collect<'a>(
     visible: &mut Vec<Standing>,
     world: &World,
     sprites_of: impl Fn(&Character) -> &'a PlayerSprites,
     area: &AreaSprites,
     missiles: &MissileSprites,
+    lit: impl Fn(GridPos) -> bool,
     alpha: f32,
 ) {
-    collect_objects(visible, world, area);
-    collect_corpses(visible, world, area);
+    collect_objects(visible, world, area, &lit);
+    collect_corpses(visible, world, area, &lit);
     let in_town = world.area == Area::Town;
     for (id, hero) in world.heroes() {
         let own = id == world.hero_id();
@@ -494,7 +504,7 @@ fn collect_hero(
     (in_town, own): (bool, bool),
     alpha: f32,
 ) {
-    let (groups, frame) = match (player.pose(), in_town) {
+    let (groups, frame) = match (player.pose_at(alpha), in_town) {
         (Pose::Stand(f), true) => (&p.town_stand, f),
         (Pose::Walk(f), true) => (&p.town_walk, f),
         (Pose::Stand(f), false) => (&p.dungeon_stand, f),
@@ -529,12 +539,18 @@ fn collect_hero(
     }
 }
 
-/// The dungeon objects on squares the player has seen (they stay where
-/// they are, like the walls). In town, where all is known, every one.
-fn collect_objects(visible: &mut Vec<Standing>, world: &World, area: &AreaSprites) {
+/// The dungeon objects on squares that are lit or that the player has seen
+/// (they stay where they are, like the walls). In town, where all is known, every one.
+fn collect_objects(
+    visible: &mut Vec<Standing>,
+    world: &World,
+    area: &AreaSprites,
+    lit: impl Fn(GridPos) -> bool,
+) {
     let town = world.area == Area::Town;
     for o in &world.objects {
-        let seen = world.vision.is_explored(o.square) || world.vision.is_visible(o.square);
+        let seen =
+            world.vision.is_explored(o.square) || world.sees_object(o.square) || lit(o.square);
         if !town && !seen {
             continue;
         }
@@ -555,10 +571,15 @@ fn collect_objects(visible: &mut Vec<Standing>, world: &World, area: &AreaSprite
     }
 }
 
-/// The bodies the player can see: each type's last death frame.
-fn collect_corpses(visible: &mut Vec<Standing>, world: &World, area: &AreaSprites) {
+/// The bodies that are lit or in sight: each type's last death frame.
+fn collect_corpses(
+    visible: &mut Vec<Standing>,
+    world: &World,
+    area: &AreaSprites,
+    lit: impl Fn(GridPos) -> bool,
+) {
     for corpse in &world.corpses {
-        if !world.vision.is_visible(corpse.square) {
+        if !world.vision.is_visible(corpse.square) && !lit(corpse.square) {
             continue;
         }
         let Some((sprites, recolor)) = area.monster(corpse.kind, corpse.unique) else {

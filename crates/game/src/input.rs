@@ -6,8 +6,10 @@ use std::collections::{HashMap, HashSet};
 
 use winit::keyboard::KeyCode;
 
+use crate::keys::KeyChoice;
+
 /// Something the player (or developer) can do with a key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Action {
     /// Move the camera up (held).
     CameraUp,
@@ -141,7 +143,27 @@ impl Default for Bindings {
     }
 }
 
+/// The key `action` has until the player changes it.
+pub fn default_key(action: Action) -> Option<KeyCode> {
+    if action == Action::Pause {
+        return Some(KeyCode::KeyP); // not the Pause key, which always works
+    }
+    let map = Bindings::default().map;
+    let mut keys = map.into_iter().filter(|(b, a)| *a == action && !b.alt);
+    keys.next().map(|(b, _)| b.key)
+}
+
 impl Bindings {
+    /// The usual keys with the player's `changes`.
+    fn with(changes: &[KeyChoice]) -> Bindings {
+        let mut map = Bindings::default().map;
+        for old in changes.iter().filter_map(|c| default_key(c.action)) {
+            map.remove(&KeyBinding::plain(old));
+        }
+        map.extend((changes.iter()).map(|c| (KeyBinding::plain(c.key), c.action)));
+        Bindings { map }
+    }
+
     /// The action bound to `binding`, if any.
     pub fn action(&self, binding: KeyBinding) -> Option<Action> {
         self.map.get(&binding).copied()
@@ -175,8 +197,28 @@ pub struct Input {
 
 impl Input {
     /// Input with the default bindings.
+    #[cfg(test)]
     pub fn new() -> Input {
         Input::default()
+    }
+
+    /// Input with the keys the player changed.
+    pub fn with_keys(changes: &[KeyChoice]) -> Input {
+        Input {
+            bindings: Bindings::with(changes),
+            ..Input::default()
+        }
+    }
+
+    /// The player changed their keys.
+    pub fn set_keys(&mut self, changes: &[KeyChoice]) {
+        self.bindings = Bindings::with(changes);
+        self.release_all();
+    }
+
+    /// What `key` does without Alt.
+    pub fn action_of(&self, key: KeyCode) -> Option<Action> {
+        self.bindings.action(KeyBinding::plain(key))
     }
 
     /// Feeds one key event. `repeat` is true for the auto-repeat events the

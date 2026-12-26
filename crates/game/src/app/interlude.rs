@@ -1,9 +1,9 @@
 //! The part of [`App`] for full-screen interludes: loading screens (see
 //! `docs/mechanics/cutscenes.md`) and the movies of `cinema.rs`. The game
-//! is paused meanwhile; any key, click or gamepad button skips them.
+//! is paused meanwhile; any key, click or gamepad button skips a movie.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use d1_assets::Animation;
 use d1_core::character::Class;
@@ -24,7 +24,7 @@ const FADE: f32 = 0.2;
 /// When its bar is full, at the earliest. Our levels load much faster.
 const FULL: f32 = 0.9;
 /// How long the game takes to appear after a loading screen.
-const GAME_FADE: Duration = Duration::from_millis(300);
+const GAME_FADE: f32 = 0.4;
 /// One frame counts for at most this long, so that the time the loading
 /// itself takes doesn't make the picture jump.
 const LONGEST_FRAME: f32 = 0.05;
@@ -62,8 +62,6 @@ struct Times {
     clock: f32,
     /// The work is done.
     done: bool,
-    /// The player doesn't want to wait.
-    skipped: bool,
 }
 
 impl Times {
@@ -72,8 +70,6 @@ impl Times {
         if !self.done {
             // The picture stays until the work is done.
             self.clock = self.clock.min(FULL);
-        } else if self.skipped {
-            self.clock = self.clock.max(FULL);
         }
     }
 
@@ -108,8 +104,7 @@ pub(super) struct Loading {
 }
 
 impl App {
-    /// Does `job` behind the loading screen `picture`, or at once if the
-    /// player doesn't want to see any.
+    /// Does `job` behind the loading screen `picture`.
     pub(super) fn load_behind(
         &mut self,
         picture: LoadingPicture,
@@ -117,10 +112,7 @@ impl App {
         event_loop: &ActiveEventLoop,
     ) {
         // Measuring and the autopilot don't wait for pictures.
-        let wanted = self.play.loading_screens
-            && self.benchmark.is_none()
-            && !self.descend
-            && self.graphics.is_some();
+        let wanted = self.benchmark.is_none() && !self.descend && self.graphics.is_some();
         if !wanted {
             self.do_job(job, event_loop);
             return;
@@ -202,20 +194,12 @@ impl App {
         self.loading.is_some() || self.cinema.is_some()
     }
 
-    /// The player doesn't want to see what is shown.
-    pub(super) fn skip_interlude(&mut self) {
-        if let Some(loading) = &mut self.loading {
-            loading.times.skipped = true;
-        }
-        self.skip_movie();
-    }
-
     /// One frame of what is shown instead of the game.
     pub(super) fn interlude_frame(&mut self, elapsed: Duration, event_loop: &ActiveEventLoop) {
         self.play_on_meanwhile(elapsed);
         let clicked = self.input.take_click();
         if self.input.take_right_click() || clicked {
-            self.skip_interlude();
+            self.skip_movie();
             self.wait_release = true; // this click doesn't walk
         }
         let Some(mut loading) = self.loading.take() else {
@@ -224,7 +208,8 @@ impl App {
         };
         loading.times.advance(elapsed.as_secs_f32());
         if loading.times.is_over() {
-            self.appearing = Some(Instant::now());
+            // This first picture takes long and is still black.
+            self.appearing = Some(0.0);
             self.reload_palette();
             self.render();
             return;
@@ -269,14 +254,22 @@ impl App {
         );
         let dark = ((1.0 - loading.times.light()) * 255.0) as u8;
         batch.rect([0.0, 0.0], VIEW, [0, 0, 0, dark]);
-        g.draw_boxed(batch, View::IDENTITY, &self.settings);
+        g.draw_boxed(batch, View::IDENTITY);
+    }
+
+    /// Lets `elapsed` go by for a game that appears after a loading screen.
+    /// Slow frames count as short ones, or it would pop up at once.
+    pub(super) fn appear(&mut self, elapsed: Duration) {
+        if let Some(seconds) = &mut self.appearing {
+            *seconds += elapsed.as_secs_f32().min(LONGEST_FRAME);
+        }
+        self.appearing.take_if(|seconds| *seconds >= GAME_FADE);
     }
 
     /// How dark the game still is after a loading screen, 0 to 255.
     pub(super) fn darkness(&self) -> u8 {
-        let appearing = self.appearing.map_or(0, |since| {
-            let gone = since.elapsed().as_secs_f32() / GAME_FADE.as_secs_f32();
-            ((1.0 - gone.min(1.0)) * 255.0) as u8
+        let appearing = self.appearing.map_or(0, |seconds| {
+            ((1.0 - (seconds / GAME_FADE).min(1.0)) * 255.0) as u8
         });
         let resting = self.resting.map_or(0, |(since, _)| {
             (super::rest_shade(since.elapsed().as_secs_f32()) * 255.0) as u8
@@ -326,22 +319,8 @@ mod tests {
         times = Times {
             clock: FADE,
             done: true,
-            skipped: false,
         };
         times.advance(3.0);
         assert!(times.clock < 0.3);
-    }
-
-    #[test]
-    fn skipping_ends_it_once_the_work_is_done() {
-        let mut times = Times {
-            skipped: true,
-            ..Times::default()
-        };
-        run(&mut times, Times::is_up);
-        assert!(times.clock < FULL, "not before the work is done");
-        times.done = true;
-        let seconds = run(&mut times, Times::is_over);
-        assert!(seconds < 0.3, "{seconds}");
     }
 }

@@ -66,11 +66,11 @@ impl App {
     }
 
     /// A wave came: its monsters' pictures are loaded.
-    pub(super) fn wave_begins(&mut self) {
+    pub(super) fn load_monsters(&mut self) {
         if let Some(g) = &mut self.graphics
             && let Err(e) = g.load_area(&mut self.assets, &self.world, self.settings.gamma)
         {
-            log::warn!("pit: {e}");
+            log::warn!("the monsters' pictures: {e}");
         }
     }
 

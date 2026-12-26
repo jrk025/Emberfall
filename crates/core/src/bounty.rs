@@ -143,11 +143,15 @@ impl Bounty {
     }
 
     /// Where in the inventory's grid an item it asks for is, if the hero
-    /// carries one there.
+    /// carries one there. With several, the cheapest one, so Cain never
+    /// takes the best of them.
     pub fn item_in_pack(&self, hero: &Character) -> Option<usize> {
         let wanted = self.bring?;
         let fits = |item: &Item| item.kind() == wanted.kind && item.quality == wanted.quality;
-        hero.inventory.grid().iter().position(|g| fits(&g.item))
+        let grid = hero.inventory.grid();
+        (0..grid.len())
+            .filter(|&i| fits(&grid[i].item))
+            .min_by_key(|&i| grid[i].item.price())
     }
 
     /// Has the hero slain them all, or do they carry the item?
@@ -225,6 +229,32 @@ mod tests {
         let found = bounty.item_in_pack(&hero).unwrap();
         assert_eq!(hero.inventory.grid()[found].item.quality, Quality::Magic);
         assert!(bounty.is_done(&hero));
+    }
+
+    #[test]
+    fn cain_takes_the_cheapest_matching_item() {
+        let mut hero = Character::warrior();
+        let base = crate::item_data::base("ring");
+        let mut ring = Item::plain(base, 0, &mut Rng::new(1));
+        ring.quality = Quality::Magic;
+        ring.identified = true;
+        let mut good = ring.clone();
+        good.magic_value = 9000;
+        ring.magic_value = 300;
+        hero.inventory.auto_place(good).unwrap();
+        hero.inventory.auto_place(ring).unwrap();
+        let bounty = Bounty {
+            kind: String::new(),
+            count: 1,
+            from: 0,
+            gold: 500,
+            bring: Some(Wanted {
+                kind: ItemKind::Ring,
+                quality: Quality::Magic,
+            }),
+        };
+        let found = bounty.item_in_pack(&hero).unwrap();
+        assert_eq!(hero.inventory.grid()[found].item.price(), 300);
     }
 
     #[test]

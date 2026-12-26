@@ -366,6 +366,21 @@ In the menus the title music plays, with the menu sounds for moving
   together. Where a place is still free there is nothing to compare. Damage is compared by its middle. In shops the
   changes stand in the info box. Items that aren't identified tell nothing of
   their magic. Turned off under GAME, COMPARE ITEMS.
+- **Extras** (our own, the EXTRAS tab of the settings):
+  - TALK MARKS (on): in town a gold "!" floats over a townsperson who has
+    news (what they would say next starts or moves a quest), and a gold "?"
+    over Cain when his bounty is done, in the game's medium letters, in a
+    brighter gold with a dark edge and a soft glow, floating slowly just over
+    their head.
+    Worked out on coming to town and after each talk.
+  - SPEEDRUN CLOCK (off): the hero's time played in the top-right corner
+    ("1:02:03.4": hours, minutes, seconds, tenths), under the FPS when that shows.
+  - PLAIN ITEM NAMES (on): off, Alt shows no names for plain items on the
+    floor; magic and better, gold, potions and scrolls still show.
+  - PAUSE WHEN AWAY (on): playing alone, the game stops while its window
+    isn't in front.
+  - Under SOUND, UNIQUE DROP SOUND (on): a unique item landing on the floor
+    rings the game's Infravision sound.
 - F1 to F8 are for spells (the original has F5 to F8). The key is given the
   spell under the mouse in the spell list, in the spell book (icon or text) or
   on the control panel; the same key again clears it. With no spell under the
@@ -403,14 +418,28 @@ In the menus the title music plays, with the menu sounds for moving
   gold letters and pentagrams. What lies behind it, and behind the settings,
   is a little darker.
 - The **settings** are our own: the wide see-through box of the stores, so the
-  game shows through, with five tabs at the top. GAME: speed (20 to 50 steps
+  game shows through, with six tabs at the top, in the small font. GAME: speed (20 to 50 steps
   a second), monster life, XP text, comparing items, animations, moving the
-  windows, loading screens. DISPLAY: window or fullscreen, widescreen or 4:3, zoom,
+  windows, fast walking in town. DISPLAY: window or fullscreen, widescreen or 4:3, zoom,
   panel size, gamma, VSync, frame limit, frames per second. GRAPHICS: light
   (new or original), light strength, glow, colors, flicker, dark corners (these
   five only with the new light; see `lighting.md`), sparks and smoke, blood.
   SOUND: music, effects, voices (slim sliders),
-  footsteps, echo. KEYS: a list of the keys. Each setting has its name on the
+  footsteps, echo. EXTRAS has AUTO GOLD too: after each step the hero picks up
+  the gold on the squares around them (not for guests in multiplayer). Gold
+  put down stays until the hero takes a step. BELT REFILL (on at first): when a
+  potion is drunk from the belt, the next one of the same kind moves there from
+  the pack. XP BAR (on at first) is a thin
+  gold line on the panel's top edge between the orbs, in ten parts: how far
+  the hero is from this level to the next. Pointing at it shows the numbers;
+  above it stands the level ("LEVEL 23").
+  DISCORD STATUS (on at first) shows the hero's level, class, difficulty and
+  place on the player's Discord profile, never the hero's name. KEYS: the keys of 12
+  functions, the 8 spells and the 8 belt places, in three columns. Enter or a
+  click on one, then the new key; Esc leaves it. If another function had that
+  key, the two swap. Esc, Enter, the arrows, Alt, Shift and Ctrl can't be
+  chosen. A letter is called what this keyboard types with it (Y and Z on a
+  Hungarian one), and the spell icons and the belt show the new names. Each setting has its name on the
   left and its value or slider on the right; a short line under them says
   what the marked one does. The tabs are marked first: left and right turn
   the pages, down goes into the settings. On a setting, left and right go

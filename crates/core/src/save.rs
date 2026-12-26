@@ -70,6 +70,9 @@ fn read_hotkeys<'de, D: Deserializer<'de>>(from: D) -> Result<Hotkeys, D::Error>
 pub struct SavedGame {
     /// The format's version ([`VERSION`]).
     pub version: u32,
+    /// A classic game, without what is ours: its hero only plays those.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub classic: bool,
     /// The game's seed: it makes the same levels again.
     pub seed: u64,
     /// The hero with everything they carry.
@@ -186,6 +189,16 @@ pub fn is_hardcore(text: &str) -> bool {
         hero: Hero,
     }
     ron::from_str::<Mark>(text).is_ok_and(|mark| mark.hero.hardcore)
+}
+
+/// Returns true if the game saved in `text` is a classic one.
+pub fn is_classic(text: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Mark {
+        #[serde(default)]
+        classic: bool,
+    }
+    ron::from_str::<Mark>(text).is_ok_and(|mark| mark.classic)
 }
 
 /// The hardest difficulty the hero saved in `text` has beaten Diablo on,
@@ -567,5 +580,20 @@ mod tests {
                 .unwrap_err()
                 .contains("damaged")
         );
+    }
+
+    #[test]
+    fn heroes_from_before_hellfire_can_be_read() {
+        let friend = SavedFriend {
+            version: VERSION,
+            hero: Character::warrior(),
+            held: None,
+            spell: None,
+            hotkeys: Hotkeys::default(),
+        };
+        let text = friend.to_text().unwrap();
+        let old = text.replace("reflections: 0,", "");
+        assert_ne!(old, text);
+        assert_eq!(SavedFriend::from_text(&old).unwrap().hero, friend.hero);
     }
 }

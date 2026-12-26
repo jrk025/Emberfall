@@ -14,7 +14,7 @@ use crate::belongings::{Belongings, Vitals};
 pub(crate) const GAME: &str = "d1-in-rust";
 /// Goes up whenever a message (or the data the game is made from) changes:
 /// only the same versions play together.
-pub(crate) const VERSION: u32 = 7;
+pub(crate) const VERSION: u32 = 9;
 
 /// What a guest tells the host.
 #[derive(Debug, Clone, Serialize, Deserialize)]

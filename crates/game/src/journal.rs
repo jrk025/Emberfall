@@ -3,6 +3,7 @@
 //! Our crates write to it with the `log` macros, and also to the terminal if
 //! there is one. Other libraries only log warnings and errors, to the file.
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::Write;
@@ -38,6 +39,17 @@ static JOURNAL: Mutex<Journal> = Mutex::new(Journal {
     waiting: String::new(),
     length: 0,
 });
+
+/// The newest messages of our own crates, until the console takes them.
+static FRESH: Mutex<VecDeque<(Level, String)>> = Mutex::new(VecDeque::new());
+/// So many of them wait at most.
+const WAITING: usize = 500;
+
+/// Takes the messages that came since the last time.
+pub fn fresh() -> Vec<(Level, String)> {
+    let mut fresh = FRESH.lock().unwrap_or_else(PoisonError::into_inner);
+    fresh.drain(..).collect()
+}
 
 /// A panic somewhere else is no reason to stop writing.
 fn journal() -> MutexGuard<'static, Journal> {
@@ -88,6 +100,11 @@ impl Log for Writer {
         let text = record.args().to_string();
         if is_ours(record.target()) {
             print(record.level(), &text);
+            let mut fresh = FRESH.lock().unwrap_or_else(PoisonError::into_inner);
+            if fresh.len() == WAITING {
+                fresh.pop_front();
+            }
+            fresh.push_back((record.level(), text.clone()));
         }
         let line = line(&system::time(), record.level(), record.target(), &text);
         journal().add(&line);

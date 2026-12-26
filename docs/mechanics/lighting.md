@@ -170,6 +170,9 @@ Ours alone; the original's air is empty.
 - Sparks and thin smoke rise from torches, braziers and fire that flies;
   candles only smoke a little. Where a flame's tip is, is found in its own
   pictures: the highest strong yellow and orange.
+- They look painted, like the game's own pictures: a spark or a grain of dust is
+  one pixel of them, and smoke is torn wisps in a few steps, never round. Blood
+  in the air is drawn the same way.
 - Embers rise slowly from the lava of the Caves.
 - Dust floats where the smooth light is bright, over floor the hero sees and
   no wall hides. With the original's light there is no dust.

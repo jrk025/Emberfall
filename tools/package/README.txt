@@ -12,7 +12,7 @@ How to start
 1. Put Emberfall.exe into your Diablo folder, next to DIABDAT.MPQ. None of the
    game's files are changed. It only starts from there: anywhere else it
    tells you to move it.
-2. Double-click Emberfall.exe. Any key skips the movies and loading pictures.
+2. Double-click Emberfall.exe. Any key skips the movies.
 
 What people say and the credits are read from Diablo.exe and diabloui.dll in
 the same folder. Without them you see short summaries.
@@ -38,6 +38,15 @@ At start Emberfall asks GitHub once whether a newer version is out; if so,
 the main menu says so in its lower left corner. Nothing is downloaded or
 installed by itself. To turn this off, write  no_update_check: true,  into
 settings.ron.
+
+While the Discord app is open, your profile shows your hero's class, level,
+difficulty and place, but not the name. To turn this off: OPTIONS, EXTRAS,
+DISCORD STATUS.
+
+Classic
+-------
+SINGLE PLAYER (CLASSIC) in the main menu is Diablo without the things Emberfall
+added. It has heroes of its own.
 
 Hardcore
 --------

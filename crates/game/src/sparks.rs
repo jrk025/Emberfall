@@ -25,7 +25,7 @@ const SMOKE_OF_A_FLAME: f32 = 3.0;
 const SMOKE_OF_A_CANDLE: f32 = 1.1;
 const EMBERS_OF_LAVA: f32 = 0.30;
 /// Grains of dust that begin to float in a second, in 100 × 100 pixels.
-const DUST: f32 = 1.6;
+const DUST: f32 = 0.8;
 /// Dust shows where it is at least so bright, from 0 to 1.
 const DUST_NEEDS: f32 = 0.3;
 /// Walls hide what is so many pillars behind them.
@@ -309,8 +309,19 @@ impl Sparks {
             let alpha = (strength * 255.0).round() as u8;
             if alpha > 0 {
                 let sway = bit.sway();
-                let corner = [bit.at.x + sway - size / 2.0, bit.at.y - size / 2.0];
-                batch.puff(corner, size, [r, g, b, alpha]);
+                // In whole pixels of the game's own pictures.
+                let corner = |high: f32| {
+                    let left = bit.at.x + sway - size / 2.0;
+                    [left.round(), (bit.at.y - high / 2.0).round()]
+                };
+                let color = [r, g, b, alpha];
+                if smoke(&bit) {
+                    let high = size * 1.6;
+                    let own = (bit.phase * 40.0) as u8;
+                    batch.smoke(corner(high), [size as u16, high as u16], own, color);
+                } else {
+                    batch.rect(corner(size), [size; 2], color);
+                }
             }
         }
     }
@@ -350,11 +361,11 @@ impl Bit {
                 // It cools down to red.
                 let cold = |c: u8, left: f32| (f32::from(c) * (1.0 - part * (1.0 - left))) as u8;
                 let color = [cold(r, 0.9), cold(g, 0.35), cold(b, 0.2)];
-                (3.6 - 1.2 * part, color, ((1.0 - part) / 0.5).min(1.0))
+                (1.0, color, ((1.0 - part) / 0.5).min(1.0))
             }
-            Sort::Smoke { thin: false } => (9.0 + 21.0 * part, SMOKE, 0.2 * there),
-            Sort::Smoke { thin: true } => (3.0 + 7.0 * part, SMOKE, 0.22 * there),
-            Sort::Dust => (2.2, MOTE, 0.55 * there),
+            Sort::Smoke { thin: false } => (9.0 + 11.0 * part, SMOKE, 0.3 * there),
+            Sort::Smoke { thin: true } => (4.0 + 4.0 * part, SMOKE, 0.25 * there),
+            Sort::Dust => (1.0, MOTE, 0.35 * there),
         }
     }
 }

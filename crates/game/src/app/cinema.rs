@@ -186,7 +186,7 @@ impl App {
             });
             return;
         }
-        self.appearing = Some(Instant::now());
+        self.appearing = Some(0.0);
         self.reload_palette();
         match then {
             Then::GoOn => self.start_music(),
@@ -254,7 +254,7 @@ impl App {
             scale: SCALE,
             ..View::IDENTITY
         };
-        g.draw_boxed(batch, view, &self.settings);
+        g.draw_boxed(batch, view);
     }
 }
 

@@ -12,6 +12,7 @@
 
 mod benchmark;
 mod cinema;
+mod console;
 mod heroes;
 mod interlude;
 mod keeping;
@@ -21,6 +22,7 @@ mod party;
 mod pause;
 mod pit;
 mod stash;
+mod watch;
 mod windows;
 
 use std::collections::{HashMap, HashSet};
@@ -33,7 +35,7 @@ use d1_audio::{Audio, Channel, MAX_VOLUME};
 use d1_core::character::{Character, Class, POINT, Stat};
 use d1_core::difficulty::Difficulty;
 use d1_core::dungeon::Stairs;
-use d1_core::item::Item;
+use d1_core::item::{Item, Quality};
 use d1_core::item_data::Oil;
 use d1_core::level::{
     GridPos, PILLAR_HEIGHT, PILLAR_WIDTH, grid_position, pillar_at, pillar_center,
@@ -56,25 +58,25 @@ use d1_core::talk::{Talk, Townsperson};
 use d1_core::time::FixedTimestep;
 use d1_core::world::{Area, Arrival, CATHEDRAL_WALLS, Order, Target, World, WorldEvent};
 use d1_formats::Wav;
-use d1_render::layout::{self, CLASSIC_SIZE, ClassicScaling, DisplayMode, ScreenRect};
+use d1_render::layout::{self, CLASSIC_SIZE, DisplayMode, ScreenRect};
 use d1_render::{
-    AtlasMark, Blitter, DebugFont, Glow, Gpu, Look, OffscreenTarget, RECOLORS, SpriteBatch,
-    SpriteHandle, SpriteRenderer, View, wgpu,
+    AtlasMark, Blitter, DebugFont, Glow, Gpu, Look, OffscreenTarget, PlainFont, RECOLORS,
+    SpriteBatch, SpriteHandle, SpriteRenderer, View, wgpu,
 };
 use d1_ui::{
-    BookClick, BoxArt, Button, CharacterArt, CharacterPanel, ControlPanel, Fonts, GameMenu,
+    BookClick, BoxArt, Button, CharacterArt, CharacterPanel, ControlPanel, Font, Fonts, GameMenu,
     GameMenuArt, Hotkeys, IconColor, Keeper, Menu, MenuArt, MenuEvent, MenuKey, PanelArt,
     PanelSpot, PanelView, QuestLog, QuestLogArt, SpellBook, SpellBookArt, SpellList, Store,
     StoreEvent, StoreKey, TextColor, Town, TownView, WearIcons, item_text, monster_text,
     spell_list, view_corner,
 };
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalSize;
+use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::monitor::VideoModeHandle;
-use winit::window::{Fullscreen, Window, WindowId};
+use winit::window::{Fullscreen, Window, WindowAttributes, WindowId};
 
 use self::benchmark::Benchmark;
 use self::cinema::Cinema;
@@ -88,7 +90,9 @@ use crate::blood::Blood;
 use crate::blood_shapes;
 use crate::camera::Camera;
 use crate::chat::Chat;
+use crate::console_box::ConsoleBox;
 use crate::cursor::{Choosing, Cursors, Pointer};
+use crate::discord::{Discord, Status};
 use crate::echo;
 use crate::exp_text::ExpTexts;
 use crate::files::SaveFolder;
@@ -99,15 +103,17 @@ use crate::hud_motion::{HudMotion, Wanted, whole_pixels, window_motion};
 use crate::input::{Action, Input, is_system_key};
 use crate::item_names::{self, ItemName};
 use crate::item_view::{self, ItemSprites, PanelState, Spot};
+use crate::keys;
 use crate::level_view::{self, Standing};
 use crate::life_bars::LifeBars;
 use crate::missile_view::MissileSprites;
 use crate::overlay::{self, OverlayInfo};
-use crate::settings::{DisplaySettings, PlaySettings, Settings, UiFrame, WindowMode};
+use crate::settings::{ClassicGame, DisplaySettings, PlaySettings, Settings, UiFrame, WindowMode};
 use crate::sparks::Sparks;
 use crate::speech_view::SpeechBox;
 use crate::spell_view;
 use crate::stats::{FrameStats, FrameTime, Parts};
+use crate::talk_marks::{Mark, TalkMarks};
 use crate::world_view::{self, AreaSprites, HeroLook, PlayerSprites, Recolors};
 use windows::{Pane, draw_handle};
 
@@ -151,6 +157,8 @@ pub struct Options {
     pub by_boss: bool,
     /// No sound.
     pub mute: bool,
+    /// The window opens outside the screen and never takes the keyboard.
+    pub out_of_sight: bool,
     /// Which class the hero is.
     pub class: Class,
     /// How hard the game is.
@@ -293,8 +301,11 @@ struct Graphics {
     glow: Glow,
     /// Our own tiny font, for the debug overlay.
     debug_font: DebugFont,
+    plain_font: PlainFont,
     /// The original fonts, for everything else.
     fonts: Fonts,
+    /// The marks over townspeople.
+    talk_marks: TalkMarks,
     /// The control panel's pictures.
     panel: PanelArt,
     /// The warnings about items that are about to break.
@@ -371,7 +382,7 @@ impl Graphics {
 
     /// Shows `view` of `batch` on the original's 640×480 view, in the middle
     /// of the window with black around it: the menus and loading screens.
-    fn draw_boxed(&mut self, batch: &SpriteBatch, view: View, settings: &DisplaySettings) {
+    fn draw_boxed(&mut self, batch: &SpriteBatch, view: View) {
         self.sprites.begin_frame();
         let Some(mut frame) = self.gpu.begin_frame() else {
             return;
@@ -385,14 +396,24 @@ impl Graphics {
             Some(BLACK),
         );
         let screen = self.gpu.size();
-        let scaling = settings.menu_scaling(screen);
-        let dest = layout::classic_rect(screen, scaling);
-        let smooth = scaling == ClassicScaling::Smooth;
+        let dest = layout::classic_rect(screen);
         let (target, encoder) = frame.target_and_encoder(&self.gpu);
         self.blitter
-            .draw(&self.gpu, encoder, target, &self.classic, dest, smooth);
+            .draw(&self.gpu, encoder, target, &self.classic, dest);
         self.gpu.end_frame(frame);
     }
+}
+
+/// A window that nobody sees and that doesn't get in the way.
+fn out_of_sight(attributes: WindowAttributes) -> WindowAttributes {
+    let far = PhysicalPosition::new(-20000, 0);
+    let attributes = attributes.with_position(far).with_active(false);
+    #[cfg(windows)]
+    let attributes = {
+        use winit::platform::windows::WindowAttributesExtWindows;
+        attributes.with_skip_taskbar(true)
+    };
+    attributes
 }
 
 /// The last touches on the world seen through `view`. The settings' sliders
@@ -443,7 +464,11 @@ fn set_palettes(
     let theme = world.dungeon.as_ref().map(|d| d.theme);
     sprites.set_light_tables(gpu, &light::light_tables(theme));
     for (row, trn) in recolors {
-        let translation = assets.translation(trn).map_err(|e| e.to_string())?;
+        let mut translation = assets.translation(trn).map_err(|e| e.to_string())?;
+        // The tables of unique monsters are used as they are.
+        if !trn.starts_with("monsters\\monsters\\") {
+            translation = translation.for_monster_kind();
+        }
         let row = *row;
         sprites.set_recolor(gpu, row, &translation);
     }
@@ -477,6 +502,8 @@ pub struct App {
     /// and where that answer comes from while it is awaited.
     update: Option<String>,
     update_news: Option<std::sync::mpsc::Receiver<String>>,
+    /// Tells Discord what the player is doing.
+    discord: Discord,
     /// Looks for games on the home network while the game list is open.
     finder: Option<d1_net::Finder>,
     /// The menu over the game, or the options over the main menu.
@@ -485,8 +512,8 @@ pub struct App {
     loading: Option<Loading>,
     /// The movies, if one is playing.
     cinema: Option<Cinema>,
-    /// When the last loading screen ended: the game fades in.
-    appearing: Option<Instant>,
+    /// Seconds since the last loading screen, while the game fades in.
+    appearing: Option<f32>,
     /// The game is paused (P).
     paused: bool,
     play: PlaySettings,
@@ -501,6 +528,13 @@ pub struct App {
     joining: Option<party::Entering>,
     /// What was said, and what the player is typing.
     chat: Chat,
+    /// The console, what its commands have changed, and what tells it of the
+    /// game.
+    console: ConsoleBox,
+    dev: console::Dev,
+    watch: watch::Watch,
+    /// Set while a classic game is played: one without what is ours.
+    classic: Option<ClassicGame>,
     /// What moves on the panels.
     motion: HudMotion,
     /// The life bars of the monsters.
@@ -517,6 +551,13 @@ pub struct App {
     fps_shown: (u32, Instant),
     /// When the hero who plays with others was last saved.
     friend_kept: Instant,
+    /// Townspeople (by index) with news, for their "!" mark; worked out
+    /// on coming to town and after each talk.
+    talk_news: Vec<usize>,
+    /// The marks above need working out again (a new game, a new area or a talk).
+    news_stale: bool,
+    /// How many unique items lay on the floor after the last tick.
+    uniques_lying: usize,
     /// The address of the last game joined.
     address: String,
     /// The file this hero's game is saved in, once it has been.
@@ -548,6 +589,8 @@ pub struct App {
     stash_open: bool,
     /// A trip into the pit, while the hero is down there.
     pit: Option<pit::PitRun>,
+    /// Where the hero was when gold was last looked for.
+    gold_square: GridPos,
     /// The stash, once read from its file in this game.
     stash: Option<d1_core::stash::Stash>,
     /// The inventory panel is open (I).
@@ -667,6 +710,7 @@ pub struct App {
     overlay_batch: SpriteBatch,
     /// The debug overlay's drawing list (always over the whole window).
     debug_batch: SpriteBatch,
+    console_batch: SpriteBatch,
     /// Visible monsters of this frame (reused to avoid allocating).
     visible: Vec<Standing>,
     /// This frame's darkness level of every pillar (reused).
@@ -775,6 +819,7 @@ impl App {
             menu: None,
             update: None,
             update_news: None,
+            discord: Discord::start(options.kept.developer),
             finder: None,
             game_menu: None,
             loading: None,
@@ -791,6 +836,10 @@ impl App {
             party: None,
             joining: None,
             chat: Chat::default(),
+            console: ConsoleBox::default(),
+            watch: watch::Watch::default(),
+            dev: console::Dev::default(),
+            classic: None,
             motion: HudMotion::default(),
             life_bars: LifeBars::default(),
             exp_texts: ExpTexts::default(),
@@ -799,6 +848,9 @@ impl App {
             leaving: Leaving::default(),
             fps_shown: (0, Instant::now()),
             friend_kept: Instant::now(),
+            talk_news: Vec::new(),
+            news_stale: true,
+            uniques_lying: usize::MAX, // none rings before the first tick
             address: options.kept.address.clone(),
             save_file: None,
             save_failed: false,
@@ -813,6 +865,7 @@ impl App {
             panel_open: false,
             stash_open: false,
             pit: None,
+            gold_square: (0, 0),
             stash: None,
             inventory_open: false,
             gold_split: None,
@@ -863,7 +916,7 @@ impl App {
             sandbox_origin: start - size * 0.5,
             clock: FixedTimestep::new(),
             camera: Camera::new(start),
-            input: Input::new(),
+            input: Input::with_keys(&options.kept.play.keys),
             modifiers: ModifiersState::empty(),
             gamepad: Gamepad::default(),
             pad_play: PadPlay::default(),
@@ -875,6 +928,7 @@ impl App {
             world_batch: SpriteBatch::new(),
             overlay_batch: SpriteBatch::new(),
             debug_batch: SpriteBatch::new(),
+            console_batch: SpriteBatch::new(),
             visible: Vec::new(),
             light_map: LightMap::new(0),
             light_field: LightField::new(),
@@ -965,7 +1019,14 @@ impl App {
                 None => window_title(&self.world),
             })
             .with_inner_size(PhysicalSize::new(w, h))
-            .with_window_icon(crate::system::window_icon());
+            .with_window_icon(crate::system::window_icon())
+            // Shown once it is black: an empty window would flash white.
+            .with_visible(false);
+        let attributes = if self.options.out_of_sight {
+            out_of_sight(attributes)
+        } else {
+            attributes
+        };
         let window = Arc::new(
             event_loop
                 .create_window(attributes)
@@ -976,6 +1037,9 @@ impl App {
         let mut gpu =
             Gpu::new(window.clone(), size.width, size.height).map_err(|e| e.to_string())?;
         gpu.set_vsync(self.settings.vsync);
+        gpu.show_black();
+        window.set_visible(true);
+        gpu.show_black();
         log::info!("Graphics: {}, {size:?}", gpu.adapter_name);
 
         self.load_graphics(Some(window), gpu)
@@ -989,7 +1053,9 @@ impl App {
         // monsters. Then the hero, replaced when another game starts, and
         // the current area's graphics, replaced when the hero changes area.
         let debug_font = DebugFont::new(&mut sprites, &gpu).map_err(|e| e.to_string())?;
+        let plain_font = PlainFont::new(&mut sprites, &gpu).map_err(|e| e.to_string())?;
         let fonts = Fonts::load(&mut self.assets, &mut sprites, &gpu)?;
+        let talk_marks = TalkMarks::load(&mut self.assets, &mut sprites, &gpu)?;
         let panel = PanelArt::load(&mut self.assets, &mut sprites, &gpu)?;
         let wear_icons = WearIcons::load(&mut self.assets, &mut sprites, &gpu)?;
         let character = CharacterArt::load(&mut self.assets, &mut sprites, &gpu)?;
@@ -1073,7 +1139,9 @@ impl App {
             gpu,
             sprites,
             debug_font,
+            plain_font,
             fonts,
+            talk_marks,
             panel,
             wear_icons,
             character,
@@ -1118,7 +1186,9 @@ impl App {
         self.handle_actions(event_loop);
         self.move_pointer(elapsed);
         self.show_pointer(event_loop);
+        self.tell_discord();
         self.animate(elapsed);
+        self.appear(elapsed);
         if self.in_interlude() {
             self.interlude_frame(elapsed, event_loop);
             self.limit_fps();
@@ -1135,6 +1205,12 @@ impl App {
             self.limit_fps();
             return;
         }
+        // Playing alone, the game waits while its window isn't in front.
+        if !self.focused && self.play.pause_away && self.party.is_none() {
+            self.render();
+            self.limit_fps();
+            return;
+        }
         if self.menu_in_front() {
             // Others play on meanwhile.
             self.use_game_menu_mouse(false, event_loop);
@@ -1143,8 +1219,14 @@ impl App {
             }
         }
         self.update_cursor();
+        self.console_log();
 
-        let game_time = elapsed.mul_f32(self.rate());
+        // The first frames of an area are slow: nothing should jump ahead.
+        let passed = match self.appearing {
+            Some(_) => elapsed.min(Duration::from_millis(50)),
+            None => elapsed,
+        };
+        let game_time = passed.mul_f32(self.rate());
         for _ in 0..self.clock.advance(game_time) {
             if self.stands_still() || self.in_interlude() || self.menu.is_some() {
                 break;
@@ -1209,14 +1291,69 @@ impl App {
         self.camera.tick(direction);
         self.world.player.stats.immortal = self.options.immortal;
         for event in self.advance_world() {
+            self.console_event(&event);
             self.react(event);
         }
+        self.console_news();
         self.check_stash();
+        self.check_gold();
         self.check_pit();
         self.check_bounty();
         self.check_rest();
+        self.check_uniques();
+        if std::mem::take(&mut self.news_stale) {
+            self.refresh_talk_news();
+        }
         self.play_sounds();
         self.sandbox.tick();
+    }
+
+    fn toggle_free_camera(&mut self) {
+        self.free_camera = !self.free_camera;
+        // Start the free camera where the view is now.
+        self.camera = Camera::new(self.world.player.interpolated_position(1.0));
+    }
+
+    /// Rings when a unique item has dropped.
+    fn check_uniques(&mut self) {
+        let lying = (self.world.items.iter())
+            .filter(|f| f.item.quality == Quality::Unique)
+            .count();
+        if lying > self.uniques_lying && self.play.unique_sound {
+            self.menu_sound("infravis");
+        }
+        self.uniques_lying = lying;
+    }
+
+    /// The talk marks to draw: which townsperson (by index), and "!" for
+    /// news or "?" for a bounty to hand in at Cain.
+    fn talk_marks(&self) -> Vec<(usize, Mark)> {
+        let ready = self.world.bounty_ready();
+        (self.world.towners.iter().enumerate())
+            .filter_map(|(i, t)| {
+                let news = self.talk_news.contains(&i);
+                let cain = ready && Townsperson::of(&t.data.name) == Some(Townsperson::Cain);
+                let mark = if news {
+                    Mark::News
+                } else if cain {
+                    Mark::Done
+                } else {
+                    return None;
+                };
+                Some((i, mark))
+            })
+            .collect()
+    }
+
+    /// Works out again which townspeople have news (see [`World::has_news`]).
+    fn refresh_talk_news(&mut self) {
+        self.talk_news = if self.world.area == Area::Town {
+            (0..self.world.towners.len())
+                .filter(|&i| self.world.has_news(i))
+                .collect()
+        } else {
+            Vec::new()
+        };
     }
 
     /// The night at Ogden's: once the HUD comes back the hero is told they
@@ -1240,7 +1377,7 @@ impl App {
     fn check_bounty(&mut self) {
         let hero = &self.world.player.stats;
         let done = hero.bounty.as_ref().is_some_and(|b| b.is_done(hero));
-        if done && !self.bounty_told {
+        if done && !self.bounty_told && self.classic.is_none() {
             self.notice = Some((self.world.ticks(), BOUNTY_DONE));
             // The shrine sound from the game.
             self.menu_sound("gshrine");
@@ -1271,7 +1408,7 @@ impl App {
                 self.bury_hardcore_hero();
                 self.open_game_menu();
             }
-            WorldEvent::WaveBegins => self.wave_begins(),
+            WorldEvent::WaveBegins => self.load_monsters(),
             WorldEvent::Revived => {
                 self.dead = false;
                 self.close_game_menu();
@@ -1373,6 +1510,10 @@ impl App {
         self.motion.step(seconds, &self.world.player.stats, &wanted);
         let passed = elapsed.as_secs_f32().min(0.05);
         let animated = self.play.animations;
+        let slides = animated || self.classic.is_some();
+        let for_console = if slides { passed } else { f32::INFINITY };
+        self.motion
+            .step_console(self.console.is_open(), for_console);
         if !self.play.exp_text {
             self.exp_texts.clear();
         } else if self.game_menu.is_none() && !self.paused {
@@ -1412,7 +1553,13 @@ impl App {
         let frame = self.settings.ui_frame(screen);
         let classic = self.settings.display_mode == DisplayMode::Classic;
         let place = |p| on_ui(p, &view, &frame, classic);
-        item_names::collect(&self.world, &g.fonts.small, place, frame.size)
+        item_names::collect(
+            &self.world,
+            &g.fonts.small,
+            place,
+            frame.size,
+            self.play.plain_names,
+        )
     }
 
     /// Gives the mouse the look that fits what it would do now.
@@ -1434,6 +1581,24 @@ impl App {
         if let Some(window) = &g.window {
             g.cursors.show(window, event_loop, pointer, frame.scale());
         }
+    }
+
+    /// Discord shows what the player is doing, unless turned off.
+    fn tell_discord(&mut self) {
+        let hero = &self.world.player.stats;
+        let status = if self.menu.is_some() {
+            Status::Menu
+        } else {
+            Status::Playing {
+                level: hero.level,
+                class: hero.class.class,
+                difficulty: self.world.quests.difficulty,
+                area: self.world.area,
+                wave: self.world.pit.map_or(0, |pit| pit.wave),
+            }
+        };
+        let shown = self.play.discord && self.benchmark.is_none();
+        self.discord.show(shown.then_some(status));
     }
 
     /// One frame of the menus: time, clicks and drawing.
@@ -1497,6 +1662,13 @@ impl App {
     }
 
     fn handle_menu_event(&mut self, event: MenuEvent, event_loop: &ActiveEventLoop) {
+        use MenuEvent::{Host, Join, Load, Start, StartOver};
+        if matches!(
+            event,
+            Load(_) | StartOver(..) | Start(..) | Host(..) | Join(..)
+        ) {
+            self.set_classic(self.menu.as_ref().is_some_and(Menu::classic));
+        }
         match event {
             MenuEvent::Nothing => {}
             MenuEvent::Moved => self.menu_sound("menu_move"),
@@ -1591,7 +1763,18 @@ impl App {
         if let Some(menu) = &mut self.menu {
             menu.cannot_read(&file);
         }
+        self.set_classic(false);
         false
+    }
+
+    /// Begins or ends playing the classic game, as the menu says.
+    fn set_classic(&mut self, on: bool) {
+        let (display, play) = (&mut self.settings, &mut self.play);
+        match self.classic.take() {
+            Some(classic) if !on => classic.end(display, play),
+            None if on => self.classic = Some(ClassicGame::begin(display, play)),
+            unchanged => self.classic = unchanged,
+        }
     }
 
     /// Starts a new game with a new hero, in town, and saves it right away,
@@ -1643,12 +1826,16 @@ impl App {
         next.settings = self.settings.clone();
         next.play = self.play.clone();
         next.address = self.address.clone();
+        std::mem::swap(&mut next.discord, &mut self.discord);
         next.audio = self.audio.take();
         next.input = std::mem::take(&mut self.input);
         next.modifiers = self.modifiers;
         next.gamepad = std::mem::take(&mut self.gamepad);
         next.pad_play = std::mem::take(&mut self.pad_play);
         next.focused = self.focused;
+        std::mem::swap(&mut next.console, &mut self.console);
+        next.dev = self.dev;
+        next.classic = self.classic;
         next.keep_mouse = self.keep_mouse;
         next.no_pointer = self.no_pointer;
         next.wait_release = true; // the click on the menu doesn't walk
@@ -1660,6 +1847,9 @@ impl App {
         next.graphics = self.graphics.take();
         self.hand_on(&mut next);
         *self = next;
+        if self.classic.is_some() {
+            self.world.make_classic();
+        }
         // Debug (--gold): as much as fits in the pack.
         self.world
             .player
@@ -1682,6 +1872,8 @@ impl App {
         self.paused = false;
         self.party = None;
         self.chat = Chat::default();
+        // The menu says again whether the next game is a classic one.
+        self.set_classic(false);
         self.menu = Some(menu);
         if let Some(window) = self.graphics.as_ref().and_then(|g| g.window.as_ref()) {
             window.set_title(MENU_TITLE);
@@ -1779,6 +1971,9 @@ impl App {
     /// shows it.
     fn show_area(&mut self, began: Instant) -> Result<(), String> {
         self.dead = self.world.player.is_down();
+        if self.classic.is_some() {
+            self.world.make_classic();
+        }
         self.arrived();
         if self.peaceful {
             self.world.clear_monsters();
@@ -1825,6 +2020,10 @@ impl App {
             }
             Area::Quest(_) | Area::Pit => {}
         }
+        self.uniques_lying = (self.world.items.iter())
+            .filter(|f| f.item.quality == Quality::Unique)
+            .count();
+        self.news_stale = true;
         self.close_shop();
     }
 
@@ -1848,6 +2047,7 @@ impl App {
         }
         let talk = self.world.talk_with(index);
         self.answer(who, talk);
+        self.news_stale = true;
     }
 
     /// Shows what townsperson `who` has told the hero.
@@ -2152,7 +2352,7 @@ impl App {
             let how = if self.pad_play.in_use {
                 "PRESS Y TO CHOOSE A SPELL"
             } else {
-                "PRESS S TO CHOOSE A SPELL"
+                "CHOOSE A SPELL FIRST"
             };
             self.notice = Some((self.world.ticks(), how));
             self.hero_refuses(HeroLine::NoSpellReady);
@@ -2401,6 +2601,7 @@ impl App {
                 Action::Quit if self.speech.is_some() => self.close_speech(),
                 Action::Quit if self.stash_open => self.stash_open = false,
                 Action::Quit if self.quest_log_open => self.quest_log_open = false,
+                Action::ToggleHeroStats if self.classic.is_some() => {}
                 Action::ToggleHeroStats => {
                     let showing = self.quest_log_open && self.hero_stats;
                     self.quest_log_open = !showing;
@@ -2447,11 +2648,7 @@ impl App {
                 Action::Quit if self.benchmark.is_some() => event_loop.exit(),
                 Action::Quit => self.open_game_menu(),
                 Action::Pause => self.toggle_pause(),
-                Action::ToggleFreeCamera => {
-                    self.free_camera = !self.free_camera;
-                    // Start the free camera where the view is now.
-                    self.camera = Camera::new(self.world.player.interpolated_position(1.0));
-                }
+                Action::ToggleFreeCamera => self.toggle_free_camera(),
                 Action::ToggleFullscreen => s.toggle_fullscreen(),
                 Action::ToggleDisplayMode => s.toggle_display_mode(),
                 Action::ToggleFps => s.show_fps = !s.show_fps,
@@ -2543,7 +2740,7 @@ impl App {
                 DisplayMode::Widescreen => [x / view.scale, y / view.scale],
                 DisplayMode::Classic => {
                     // Undo the scaling of the 640×480 picture.
-                    let r = layout::classic_rect(screen, self.settings.classic_scaling);
+                    let r = layout::classic_rect(screen);
                     let s = r.width / CLASSIC_SIZE.0 as f32;
                     let p = [(x - r.x) / s, (y - r.y) / s];
                     let inside = (0.0..CLASSIC_SIZE.0 as f32).contains(&p[0])
@@ -2643,7 +2840,9 @@ impl App {
     /// The part of the control panel under `point` (UI units).
     fn panel_spot(&self, point: (f32, f32)) -> Option<PanelSpot> {
         let panel = self.control_panel()?;
-        panel.spot_at(point, self.level_up_shown())
+        panel
+            .spot_at(point, self.level_up_shown())
+            .or_else(|| (self.play.exp_bar && panel.on_exp_bar(point)).then_some(PanelSpot::Exp))
     }
 
     /// Clicks on the control panel's buttons and spell icon. A button acts
@@ -2789,16 +2988,22 @@ impl App {
             lines.into_iter().map(line).collect()
         };
         let one = |text: String, color| vec![(text, color)];
+        let names = keys::names(&self.play.keys);
+        let spell_keys = &names[keys::SPELLS..keys::BELT];
         if self.spell_list_open {
             let choice = self.listed_spell();
             return white(choice.map_or(Vec::new(), |c| {
-                spell_list::description(hero, c, &self.hotkeys)
+                spell_list::description(hero, c, (&self.hotkeys, spell_keys))
             }));
         }
         if self.spell_book_open
             && let Some(choice) = self.pointed_spell()
         {
-            return white(spell_list::description(hero, choice, &self.hotkeys));
+            return white(spell_list::description(
+                hero,
+                choice,
+                (&self.hotkeys, spell_keys),
+            ));
         }
         if let Some(point) = self.ui_cursor().filter(|_| self.held.is_none()) {
             let points = |name: &str, now: i32, max: i32| {
@@ -2807,11 +3012,30 @@ impl App {
             };
             match self.panel_spot(point) {
                 Some(PanelSpot::Button(button)) => {
-                    return white(button.description().map(String::from).to_vec());
+                    let key = match button {
+                        Button::Character | Button::LevelUp => Action::ToggleCharacter,
+                        Button::Quests => Action::ToggleQuestLog,
+                        Button::Map => Action::ToggleAutomap,
+                        Button::Inventory => Action::ToggleInventory,
+                        Button::Spells => Action::ToggleSpellBook,
+                        Button::Menu => return white(vec!["GAME MENU".into(), "KEY: ESC".into()]),
+                    };
+                    let key = keys::name_for(&self.play.keys, key);
+                    return white(vec![button.description().into(), format!("KEY: {key}")]);
                 }
-                Some(PanelSpot::Spell) => return white(spell_view::description(hero, self.spell)),
+                Some(PanelSpot::Spell) => {
+                    let key = keys::name_for(&self.play.keys, Action::ToggleSpellList);
+                    return white(spell_view::description(hero, self.spell, &key));
+                }
                 Some(PanelSpot::Life) => return points("LIFE", hero.life, hero.max_life),
                 Some(PanelSpot::Mana) => return points("MANA", hero.mana, hero.max_mana),
+                Some(PanelSpot::Exp) => {
+                    let text = match hero.next_level_exp() {
+                        Some(next) => format!("XP: {} OF {next}", hero.exp),
+                        None => format!("XP: {}, HIGHEST LEVEL", hero.exp),
+                    };
+                    return one(text, TextColor::White);
+                }
                 None => {}
             }
             let item = self
@@ -2898,7 +3122,11 @@ impl App {
             });
             if clicked {
                 self.wait_release = true;
-                self.use_shop(|shop, view, town| shop.click(point, view, town));
+                let quick = self.modifiers.shift_key();
+                self.use_shop(|shop, view, town| match quick {
+                    true => shop.quick_click(point, view, town),
+                    false => shop.click(point, view, town),
+                });
             } else if held
                 && self.world.ticks().is_multiple_of(ARROW_REPEAT)
                 && let Some(arrow) = self.shop_arrow()
@@ -3059,9 +3287,11 @@ impl App {
             && self.ui_frame().is_some_and(|f| {
                 SpellBook::new(f.size, self.hellfire()).contains(self.in_window(Pane::Book, point))
             });
-        let on_chat = self
-            .ui_frame()
-            .is_some_and(|f| self.chat.contains(point, f.size));
+        let on_chat = self.ui_frame().is_some_and(|f| {
+            // (The console has the top half.)
+            self.chat.contains(point, f.size)
+                || (self.console.is_open() && point.1 < f.size.1 / 2.0)
+        });
         let on_character =
             self.panel_open && CharacterPanel::contains(self.in_window(Pane::Character, point));
         let on_stash =
@@ -3080,13 +3310,19 @@ impl App {
     /// swap the held item.
     fn click_ui(&mut self, point: (f32, f32)) {
         let layout = self.item_layout();
-        let hero = &mut self.world.player.stats;
         let Some(layout) = layout else {
             return;
         };
         let Some(spot) = layout.spot_at(point, self.inventory_open) else {
             return;
         };
+        if self.stash_open && self.held.is_none() && self.modifiers.shift_key() {
+            match spot {
+                Spot::Grid(_) | Spot::Belt(_) => return self.send_to_stash(spot),
+                Spot::Body(_) => {}
+            }
+        }
+        let hero = &mut self.world.player.stats;
         let put_down = self.held.clone();
         let mut cannot = false;
         self.held = match (self.held.take(), spot) {
@@ -3186,13 +3422,13 @@ impl App {
             if !down {
                 self.input.key(key, alt, down, repeat); // no longer held
             } else if !repeat && !is_modifier(key) {
-                self.skip_interlude();
+                self.skip_movie();
             }
             return;
         }
         if for_menus && self.menu_in_front() {
             if down {
-                self.use_game_menu_key(key, repeat, event_loop);
+                self.use_game_menu_key(key, text, repeat, event_loop);
             }
             return;
         }
@@ -3208,6 +3444,19 @@ impl App {
             } else {
                 self.input.key(key, alt, down, repeat); // no longer held
             }
+            return;
+        }
+        if for_menus && self.console.is_open() {
+            if down {
+                self.console_key(key, text);
+            } else {
+                self.input.key(key, alt, down, repeat); // no longer held
+            }
+            return;
+        }
+        // Free unless the player gave this key something else to do.
+        if down && !alt && !repeat && key == console::KEY && self.input.action_of(key).is_none() {
+            self.console.open();
             return;
         }
         if down && for_menus && (self.gold_split_key(key) || self.menu_key(key)) {
@@ -3265,18 +3514,19 @@ impl App {
                 return true;
             }
             // No panels while someone speaks; the settings keys still work.
-            return self.shop.is_some() && !is_settings_key(key);
+            return self.shop.is_some() && !self.is_settings_key(key);
         }
         if self.shop.is_some() {
             if let Some(key) = store_key {
                 self.use_shop(|shop, _, town| shop.key(key, town));
             }
-            return !is_settings_key(key);
+            return !self.is_settings_key(key);
         }
         // Left and right switch between the quests and the hero stats (the
         // gamepad's D-pad sends these, its only way to the stats page).
         if self.quest_log_open
             && !self.free_camera
+            && self.classic.is_none()
             && matches!(key, KeyCode::ArrowLeft | KeyCode::ArrowRight)
         {
             self.hero_stats = !self.hero_stats;
@@ -3300,9 +3550,20 @@ impl App {
         true
     }
 
+    /// Keys that work even while a shop is open: those for the picture and
+    /// the volumes.
+    fn is_settings_key(&self, key: KeyCode) -> bool {
+        use Action::*;
+        let action = self.input.action_of(key);
+        matches!(
+            action,
+            Some(ToggleFps | ToggleDisplayMode | CycleMusicVolume | CycleSoundVolume)
+        )
+    }
+
     /// The quest log, with Cain's bounty under way at the bottom.
     fn quest_log(&self) -> QuestLog {
-        quest_log_of(&self.world)
+        quest_log_of(&self.world, self.classic.is_some())
     }
 
     /// Closes the quest log and repeats what was said about the quest on
@@ -3321,6 +3582,7 @@ impl App {
             shops: &self.shops,
             hero: &self.world.player.stats,
             quests: &self.world.quests,
+            classic: self.classic.is_some(),
         }
     }
 
@@ -3337,6 +3599,7 @@ impl App {
             hero: &mut world.player.stats,
             quests: &world.quests,
             rng: &mut self.shop_rng,
+            classic: self.classic.is_some(),
         };
         match act(shop, view, &mut town) {
             StoreEvent::Nothing => {}
@@ -3460,6 +3723,13 @@ impl App {
         if hero.drink_from_belt(slot, &mut self.shop_rng)
             && let Some(item) = item
         {
+            if self.play.belt_refill {
+                self.world
+                    .player
+                    .stats
+                    .inventory
+                    .refill_belt(slot, item.base);
+            }
             self.inventory_sound(&item);
         }
     }
@@ -3493,6 +3763,7 @@ impl App {
         let unique = self.hovered_unique();
         let choice = self.hovered_choice();
         let dark = self.darkness();
+        let marks = self.talk_marks();
         let names = if self.motion.names.shown() > 0.0 {
             self.item_names()
         } else {
@@ -3533,7 +3804,13 @@ impl App {
                 Err(e) => log::warn!("{e}"),
             }
         }
-        item_view::collect_floor(&mut self.visible, &self.world, &g.items);
+        // The light reaches farther than the hero's own sight: what stands in
+        // it is drawn too, and doesn't pop up when the hero comes closer. (The
+        // light is that of the picture before.)
+        let smooth = self.settings.smooth_light;
+        let light = &self.light_field;
+        let in_light = |square: GridPos| smooth && !light.is_dark(square);
+        item_view::collect_floor(&mut self.visible, &self.world, &g.items, in_light);
         world_view::collect(
             &mut self.visible,
             &self.world,
@@ -3543,13 +3820,13 @@ impl App {
             },
             &g.area,
             &g.missiles,
+            in_light,
             alpha,
         );
         let world_rect = [view.offset[0], view.offset[1], view_size.0, view_size.1];
         let in_town = self.world.area == Area::Town;
         // The time of play in ticks: it stands still while the game does.
         let time = self.world.ticks() as f64 + f64::from(alpha);
-        let smooth = self.settings.smooth_light;
         view.sky = (smooth && in_town).then_some(EVENING);
         view.tall = if in_town { CATHEDRAL_WALLS } else { [0.0; 4] };
         view.smooth = self.settings.smooths_pictures();
@@ -3606,6 +3883,7 @@ impl App {
         }
         self.overlay_batch.clear();
         self.debug_batch.clear();
+        self.console_batch.clear();
         let ui_size = ui_frame.size;
         if self.automap_open {
             let area = ScreenRect {
@@ -3677,6 +3955,17 @@ impl App {
                 .draw(&mut self.overlay_batch, &g.fonts.small, &g.area, |p| {
                     on_ui(p, &view, &ui_frame, classic)
                 });
+            if self.play.talk_marks && self.world.area == Area::Town {
+                let ticks = self.world.player.stats.record.played_ticks as f32 + alpha;
+                let seconds = ticks / d1_core::time::TICKS_PER_SECOND as f32;
+                for (index, mark) in marks {
+                    let feet = pillar_center(self.world.towners[index].data.square);
+                    let head = Vec2::new(feet.x, feet.y - g.area.towner_height(index));
+                    let head = on_ui(head, &view, &ui_frame, classic);
+                    g.talk_marks
+                        .draw(&mut self.overlay_batch, mark, head, (seconds, ui_pixel));
+                }
+            }
             // Panels that slide in cover parts of the view.
             let shown = |a: &d1_ui::Fade, b: &d1_ui::Fade| {
                 item_view::PANEL_SIZE.0 * a.shown().max(b.shown())
@@ -3705,7 +3994,7 @@ impl App {
             }
             let font = &g.fonts.small;
             party::draw_address(&mut self.overlay_batch, font, self.party.as_ref());
-            if !self.chat.is_open() && self.motion.chat.shown() == 0.0 {
+            if !self.chat.is_open() && !self.console.is_open() && self.motion.chat.shown() == 0.0 {
                 self.chat.draw_fresh(&mut self.overlay_batch, font, ui_size);
             }
             world_view::build_ui(
@@ -3719,6 +4008,8 @@ impl App {
         let hero = &self.world.player.stats;
         let in_town = self.world.area == Area::Town;
         let [life, mana] = self.motion.orbs();
+        let key_names = keys::names(&self.play.keys);
+        let (spell_keys, belt_keys) = key_names[keys::SPELLS..].split_at(keys::BELT - keys::SPELLS);
         let panel_view = PanelView {
             life,
             mana,
@@ -3730,7 +4021,12 @@ impl App {
             spell: self.spell.map(|s| (s.0, IconColor::of(hero, s, in_town))),
             hotkey: self
                 .spell
-                .and_then(|s| spell_list::hotkey_of(&self.hotkeys, s)),
+                .and_then(|s| spell_list::hotkey_of(&self.hotkeys, s))
+                .map(|key| spell_keys[key].as_str()),
+            exp: self
+                .play
+                .exp_bar
+                .then(|| (hero.level, hero.level_progress())),
             level_up,
             info: &info,
         };
@@ -3799,7 +4095,7 @@ impl App {
                 &SpellBook::new(ui_size, hellfire),
                 self.spell_page,
                 (hero, in_town),
-                (self.spell, &self.hotkeys),
+                (self.spell, &self.hotkeys, spell_keys),
             );
             handle(&mut self.overlay_batch, Pane::Book);
             settle(&mut self.overlay_batch, began, motion);
@@ -3833,7 +4129,7 @@ impl App {
                     &rows,
                 );
             } else {
-                quest_log_of(&self.world).draw(
+                quest_log_of(&self.world, self.classic.is_some()).draw(
                     &mut self.overlay_batch,
                     &g.fonts.small,
                     (&g.quest_log, &g.boxes),
@@ -3858,6 +4154,7 @@ impl App {
                 cursor: ui_mouse,
                 split: self.gold_split.as_ref(),
                 ticks: self.world.ticks(),
+                belt_keys,
             },
             (&items, &place),
         );
@@ -3873,7 +4170,7 @@ impl App {
                 &mut self.overlay_batch,
                 (&g.fonts.small, &g.panel.icons),
                 (hero, in_town),
-                &self.hotkeys,
+                (&self.hotkeys, spell_keys),
                 ui_mouse.filter(|_| self.spell_list_open),
             );
             self.overlay_batch.fade_since(began, listed);
@@ -3896,6 +4193,7 @@ impl App {
                 shops: &self.shops,
                 hero,
                 quests: &self.world.quests,
+                classic: self.classic.is_some(),
             };
             shop.draw(
                 &mut self.overlay_batch,
@@ -3954,6 +4252,23 @@ impl App {
             let at = [ui_size.0 - 8.0, 8.0];
             let batch = &mut self.overlay_batch;
             g.fonts.small.draw_right(batch, &text, at, TextColor::Gold);
+        }
+        if self.play.speedrun_clock && self.menu.is_none() {
+            let ticks = self.world.player.stats.record.played_ticks;
+            let below_fps = if self.settings.show_fps { 14.0 } else { 0.0 };
+            let at = [ui_size.0 - 8.0, 8.0 + below_fps];
+            let batch = &mut self.overlay_batch;
+            draw_clock(batch, &g.fonts.small, &clock_text(ticks), at);
+        }
+        // Over all of the game.
+        let console = self.motion.console.shown();
+        if console > 0.0 && self.game_menu.is_none() && !self.paused {
+            self.console.draw(
+                &mut self.console_batch,
+                &g.plain_font,
+                screen,
+                (console, self.motion.console_blink()),
+            );
         }
         // The system shows the mouse, but not where a gamepad points.
         let drawn = self.held.is_none() && !self.no_pointer;
@@ -4035,11 +4350,9 @@ impl App {
                     &self.overlay_batch,
                     None,
                 );
-                let scaling = self.settings.classic_scaling;
-                let dest = layout::classic_rect(screen, scaling);
-                let smooth = scaling == ClassicScaling::Smooth;
+                let dest = layout::classic_rect(screen);
                 let (target, encoder) = frame.target_and_encoder(gpu);
-                blitter.draw(gpu, encoder, target, classic, dest, smooth);
+                blitter.draw(gpu, encoder, target, classic, dest);
             }
         }
         if !self.debug_batch.is_empty() {
@@ -4053,6 +4366,11 @@ impl App {
             };
             let (target, encoder) = frame.target_and_encoder(gpu);
             sprites.draw(gpu, encoder, target, ui_view, &self.debug_batch, None);
+        }
+        if !self.console_batch.is_empty() {
+            let (target, encoder) = frame.target_and_encoder(gpu);
+            let batch = &self.console_batch;
+            sprites.draw(gpu, encoder, target, View::IDENTITY, batch, None);
         }
         gpu.end_frame(frame);
         self.parts.gpu = listed.elapsed();
@@ -4081,7 +4399,7 @@ impl App {
             let palette = g.menu.palette(menu.screen()).brightened(gamma);
             g.sprites.set_palette(&g.gpu, &palette);
         }
-        g.draw_boxed(&self.overlay_batch, View::IDENTITY, &self.settings);
+        g.draw_boxed(&self.overlay_batch, View::IDENTITY);
     }
 
     /// Sleeps until the next frame is due when an FPS cap is set.
@@ -4165,12 +4483,18 @@ impl ApplicationHandler for App {
                     _ => {}
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } if self.chat.is_open() => {
+            WindowEvent::MouseWheel { delta, .. }
+                if self.chat.is_open() || self.console.is_open() =>
+            {
                 let steps = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y.signum() as f32,
                 };
-                self.chat.scroll(steps.round() as i32);
+                let steps = steps.round() as i32;
+                match self.console.is_open() {
+                    true => self.console.scroll(steps),
+                    false => self.chat.scroll(steps),
+                }
             }
             WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
             WindowEvent::Focused(focused) => {
@@ -4307,11 +4631,33 @@ fn location(world: &World, seed: u64) -> String {
     format!("{}{theme} at {x},{y}  seed {seed:x}", world.area.name())
 }
 
-/// Keys that work even while a shop is open: those for the picture and the
-/// volumes.
-fn is_settings_key(key: KeyCode) -> bool {
-    use KeyCode::*;
-    matches!(key, KeyF | KeyV | KeyM | KeyN)
+/// The speedrun clock's text for `ticks` of play: hours, minutes, seconds
+/// and tenths, "1:02:03.4".
+fn clock_text(ticks: u64) -> String {
+    let per_second = u64::from(d1_core::time::TICKS_PER_SECOND);
+    let seconds = ticks / per_second;
+    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    let tenths = ticks % per_second * 10 / per_second;
+    format!("{h}:{m:02}:{s:02}.{tenths}")
+}
+
+/// Draws the clock's `text` ending at `at`. Every digit gets the same room,
+/// so the clock doesn't shake as it runs.
+fn draw_clock(batch: &mut SpriteBatch, font: &Font, text: &str, at: [f32; 2]) {
+    let digit = ('0'..='9').map(|c| font.width(&c.to_string()));
+    let digit = digit.fold(0.0, f32::max);
+    let mut x = at[0];
+    for c in text.chars().rev() {
+        let letter = c.to_string();
+        let room = if c.is_ascii_digit() {
+            digit
+        } else {
+            font.width(&letter)
+        };
+        x -= room;
+        font.draw(batch, &letter, [x, at[1]], TextColor::Gold);
+        x -= 1.0;
+    }
 }
 
 /// Where the point `p` of the world, seen through `view`, is on the UI at
@@ -4381,7 +4727,7 @@ fn hero_stats_rows(world: &World) -> Vec<(&'static str, String)> {
         ),
         ("MONSTERS SLAIN", record.slain.to_string()),
         ("UNIQUE MONSTERS SLAIN", record.bosses_slain.to_string()),
-        ("DEATHS", record.deaths.to_string()),
+        ("TIMES FALLEN", record.deaths.to_string()),
         ("GOLD FOUND", record.gold_found.to_string()),
         ("DEEPEST LEVEL", record.deepest.to_string()),
         ("BOUNTIES DONE", hero.bounties_done.to_string()),
@@ -4407,10 +4753,11 @@ fn hero_stats_rows(world: &World) -> Vec<(&'static str, String)> {
     ]
 }
 
-/// The quest log of `world`, with Cain's bounty under way at the bottom.
-fn quest_log_of(world: &World) -> QuestLog {
+/// The quest log of `world`, with Cain's bounty under way at the bottom
+/// (not in a classic game).
+fn quest_log_of(world: &World, classic: bool) -> QuestLog {
     let hero = &world.player.stats;
-    let bounty = hero.bounty.as_ref().map(|b| {
+    let bounty = hero.bounty.as_ref().filter(|_| !classic).map(|b| {
         if b.is_done(hero) {
             "DONE, SEE CAIN".to_string()
         } else if b.bring.is_some() {
@@ -4425,6 +4772,13 @@ fn quest_log_of(world: &World) -> QuestLog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_speedrun_clock_reads_hours_minutes_and_seconds() {
+        assert_eq!(clock_text(0), "0:00:00.0");
+        assert_eq!(clock_text(20 * 125 + 7), "0:02:05.3");
+        assert_eq!(clock_text(20 * 3723 + 19), "1:02:03.9");
+    }
 
     #[test]
     fn the_test_switches_give_a_strong_hero_next_to_diablo() {

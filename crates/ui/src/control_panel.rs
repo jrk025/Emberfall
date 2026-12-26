@@ -27,6 +27,8 @@ const SPELL: Rect = Rect(565.0, 64.0, 56.0, 56.0);
 /// The orbs inside the panel.
 const LIFE_ORB: Rect = Rect(96.0, -DOME, 88.0, 88.0);
 const MANA_ORB: Rect = Rect(464.0, -DOME, 88.0, 88.0);
+/// The XP bar with its dark edge, between the orbs on the panel's top edge.
+const EXP_BAR: Rect = Rect(184.0, -6.0, 277.0, 5.0);
 /// Where the numbers go on the life and mana orbs: their center x (the orbs
 /// aren't centered in their pictures) and their top.
 const LIFE_TEXT: (f32, f32) = (43.0, 40.0);
@@ -80,16 +82,16 @@ impl Button {
         }
     }
 
-    /// What the info box says about the button: what it does and its key.
-    pub fn description(self) -> [&'static str; 2] {
+    /// What the button does, for the info box.
+    pub fn description(self) -> &'static str {
         match self {
-            Button::Character => ["CHARACTER", "KEY: C"],
-            Button::Quests => ["QUEST LOG", "KEY: Q"],
-            Button::Map => ["MAP", "KEY: TAB"],
-            Button::Menu => ["GAME MENU", "KEY: ESC"],
-            Button::Inventory => ["INVENTORY", "KEY: I"],
-            Button::Spells => ["SPELL BOOK", "KEY: B"],
-            Button::LevelUp => ["SPEND STAT POINTS", "KEY: C"],
+            Button::Character => "CHARACTER",
+            Button::Quests => "QUEST LOG",
+            Button::Map => "MAP",
+            Button::Menu => "GAME MENU",
+            Button::Inventory => "INVENTORY",
+            Button::Spells => "SPELL BOOK",
+            Button::LevelUp => "SPEND STAT POINTS",
         }
     }
 }
@@ -105,6 +107,8 @@ pub enum PanelSpot {
     Life,
     /// The mana orb.
     Mana,
+    /// The XP bar.
+    Exp,
 }
 
 /// Where the panel is.
@@ -163,6 +167,11 @@ impl ControlPanel {
         .find_map(|(rect, spot)| rect.contains(p).then_some(spot))
     }
 
+    /// True if `point` is on the XP bar.
+    pub fn on_exp_bar(&self, point: (f32, f32)) -> bool {
+        EXP_BAR.contains(self.local(point))
+    }
+
     /// The highest point of the panel (UI units from the top of the
     /// screen): the orbs' domes.
     pub fn top(&self) -> f32 {
@@ -208,14 +217,17 @@ pub struct PanelView<'a> {
     pub pressed: Option<Button>,
     /// The spell a right click casts.
     pub spell: Option<(Spell, IconColor)>,
-    /// Which hotkey (0 = F1) picks that spell.
-    pub hotkey: Option<usize>,
+    /// The name of the hotkey that picks that spell.
+    pub hotkey: Option<&'a str>,
     /// What the mouse points at, or has just left, lit from 0 to 1.
     pub lit: &'a [(PanelSpot, f32)],
     /// Life and the most of it, and the same for mana, as the orbs show them.
     pub numbers: [(i32, i32); 2],
     /// The hero was just hurt or is close to death: life is written in red.
     pub alarm: bool,
+    /// The hero's level and how full the XP bar is, 0 to 1. `None`: neither is
+    /// shown.
+    pub exp: Option<(i32, f32)>,
     /// There are stat points to spend: show the level-up button.
     pub level_up: bool,
     /// The lines in the info box.
@@ -304,7 +316,7 @@ impl PanelArt {
                 PanelSpot::Button(Button::LevelUp) if !view.level_up => continue,
                 PanelSpot::Button(button) => button.rect(),
                 PanelSpot::Spell => SPELL,
-                PanelSpot::Life | PanelSpot::Mana => continue,
+                PanelSpot::Life | PanelSpot::Mana | PanelSpot::Exp => continue,
             };
             let [r, g, b] = LIGHT;
             let color = [r, g, b, (44.0 * strength) as u8];
@@ -322,6 +334,15 @@ impl PanelArt {
             fonts
                 .small
                 .draw_centered(batch, "LEVEL UP", label_at, white);
+        }
+        if let Some((level, full)) = view.exp {
+            let [left, top] = at(EXP_BAR);
+            draw_exp_bar(batch, [left, top], full);
+            let above = [left + (EXP_BAR.2 / 2.0).floor(), top - 14.0];
+            let text = format!("LEVEL {level}");
+            fonts
+                .small
+                .draw_outlined(batch, &text, above, TextColor::Gold);
         }
         draw_info(batch, fonts, at(INFO_BOX), view.info);
     }
@@ -343,6 +364,23 @@ impl PanelArt {
         let side = BELT_STEP as u32 - 1;
         let (columns, rows) = (left..left + side, top..top + side);
         batch.sprite_part(self.panel, [x, y - DOME], columns, rows, shade);
+    }
+}
+
+/// Draws the XP bar at `corner`, `full` from 0 to 1: a thin gold line in ten
+/// parts.
+fn draw_exp_bar(batch: &mut SpriteBatch, [x, y]: [f32; 2], full: f32) {
+    const EDGE: [u8; 4] = [0, 0, 0, 255];
+    let (width, height) = (EXP_BAR.2 - 2.0, EXP_BAR.3 - 2.0);
+    let (left, top) = (x + 1.0, y + 1.0);
+    batch.rect([x, y], [EXP_BAR.2, EXP_BAR.3], EDGE);
+    batch.rect([left, top], [width, height], [52, 44, 30, 255]);
+    let gold = (width * full.clamp(0.0, 1.0)).round();
+    batch.rect([left, top], [gold, height], [196, 160, 90, 255]);
+    batch.rect([left, top], [gold, 1.0], [236, 208, 140, 255]);
+    for part in 1..10 {
+        let line = left + (width * part as f32 / 10.0).floor();
+        batch.rect([line, top], [1.0, height], EDGE);
     }
 }
 
@@ -414,6 +452,8 @@ mod tests {
         assert_eq!(at(320.0, 80.0), None, "the info box");
         assert_eq!(at(60.0, -30.0), Some(PanelSpot::Button(Button::LevelUp)));
         assert_eq!(panel.spot_at((60.0, 322.0), false), None, "not shown");
+        assert!(panel.on_exp_bar((320.0, 348.0)));
+        assert!(!panel.on_exp_bar((320.0, 352.0)) && !panel.on_exp_bar((470.0, 348.0)));
         assert_eq!(panel.belt_slot_at((205.0, 360.0)), Some(0));
         assert_eq!(panel.belt_slot_at((436.0, 360.0)), Some(7));
         assert_eq!(panel.belt_slot_at((437.0, 360.0)), None);

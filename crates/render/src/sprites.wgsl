@@ -17,7 +17,8 @@
 //      of a corner of both,
 //   9: like 5, for the tops of rocks,
 //   10: like 5, for what stands on the floor: lit where its feet are,
-//   11: a soft round spot in the instance color (sparks, smoke, dust).
+//   11: a soft round spot in the instance color,
+//   12: a torn wisp of smoke in the instance color (params.y: its own shape).
 // The bits above those of the mode may describe a stain on the sprite (see
 // stain.rs); then only the stain is drawn, with the sprite's light.
 // What is lit by the field also looks raised: its bright spots are taken for
@@ -389,6 +390,39 @@ fn stain(in: VertexOut, at: vec2<i32>, index: u32) -> vec4<f32> {
     return vec4<f32>(seen, edge * cover * in.color.a * plain.a);
 }
 
+// Soft random patches, 0 to 1.
+fn patches(at: vec2<f32>) -> f32 {
+    let cell = floor(at);
+    let part = smoothstep(vec2<f32>(0.0), vec2<f32>(1.0), at - cell);
+    let a = chance(cell);
+    let b = chance(cell + vec2<f32>(1.0, 0.0));
+    let c = chance(cell + vec2<f32>(0.0, 1.0));
+    let d = chance(cell + vec2<f32>(1.0, 1.0));
+    return mix(mix(a, b, part.x), mix(c, d, part.x), part.y);
+}
+
+// Random, but always the same at the same place.
+fn chance(at: vec2<f32>) -> f32 {
+    let p = vec2<u32>(vec2<i32>(floor(at)));
+    var n = p.x * 0x9E3779B1u ^ p.y * 0x85EBCA77u;
+    n = (n ^ (n >> 15u)) * 0x2C1B3C6Du;
+    n = (n ^ (n >> 12u)) * 0x297A2D39u;
+    return f32((n ^ (n >> 15u)) & 0xffffu) / 65535.0;
+}
+
+// How thick a wisp of smoke is, in the pixels of the game's own pictures. It is
+// torn, never round, and has few steps, as if it were painted.
+fn smoke(in: VertexOut) -> f32 {
+    let size = vec2<f32>(in.src.zw);
+    let pixel = floor(in.local) + 0.5;
+    let away = (pixel / size - 0.5) * 2.0;
+    let own = f32(in.params.y) * 0.37;
+    let torn = patches(pixel * vec2<f32>(0.30, 0.20) + own) * 0.6
+        + patches(pixel * vec2<f32>(0.62, 0.45) + own * 1.7) * 0.4;
+    let thick = clamp((torn - 0.25) * 2.0 - dot(away, away) * 0.9, 0.0, 1.0);
+    return floor(thick * 4.0 + chance(pixel + own)) / 4.0 * f32(thick > 0.0);
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let mode = in.params.x;
@@ -401,6 +435,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if mode == 11u {
         let away = length(in.local - 0.5) * 2.0;
         return vec4<f32>(in.color.rgb, in.color.a * (1.0 - smoothstep(0.3, 1.0, away)));
+    }
+    if mode == 12u {
+        return vec4<f32>(in.color.rgb, in.color.a * smoke(in));
     }
     if mode == 3u {
         // Keep pixels whose center is within half a line width of the line.

@@ -103,6 +103,8 @@ A door is closed when the level starts. Clicking a closed door opens it
 arch sprite is drawn over whoever stands in it). Clicking an open door
 shuts it again, unless something is in the doorway (a monster, the hero,
 an item or a body): then it stays open and shows as "Blocked Door".
+A closed door counts as seen when the floor beside it is seen, so it can
+be used from straight in front of it too.
 Most monsters can't open doors. The ones that can (goat men, the
 Skeleton King, the Invisible Lord) open closed doors next to them while
 they're hunting the hero; the original does it when their way to him is

@@ -42,12 +42,11 @@ pub fn assign_hotkey(hotkeys: &mut Hotkeys, key: usize, choice: (Spell, Source))
     }
 }
 
-/// Writes hotkey `key` (0 = F1) in the corner of an icon at `at`.
-pub(crate) fn draw_hotkey(batch: &mut SpriteBatch, font: &Font, key: usize, at: [f32; 2]) {
-    let text = format!("F{}", key + 1);
+/// Writes the name of a hotkey in the corner of an icon at `at`.
+pub(crate) fn draw_hotkey(batch: &mut SpriteBatch, font: &Font, text: &str, at: [f32; 2]) {
     let at = [at[0] + 3.0, at[1] + 3.0];
-    batch.rect(at, [font.width(&text) + 4.0, 13.0], [0, 0, 0, 170]);
-    font.draw(batch, &text, [at[0] + 2.0, at[1] + 1.0], TextColor::Gold);
+    batch.rect(at, [font.width(text) + 4.0, 13.0], [0, 0, 0, 170]);
+    font.draw(batch, text, [at[0] + 2.0, at[1] + 1.0], TextColor::Gold);
 }
 
 /// The open list.
@@ -101,7 +100,7 @@ impl SpellList {
         batch: &mut SpriteBatch,
         (font, icons): (&Font, &SpellIcons),
         (hero, in_town): (&Character, bool),
-        hotkeys: &Hotkeys,
+        (hotkeys, names): (&Hotkeys, &[String]),
         mouse: Option<(f32, f32)>,
     ) {
         let pointed = mouse.and_then(|point| self.choice_at(point));
@@ -109,7 +108,7 @@ impl SpellList {
             let color = IconColor::in_list(hero, choice, in_town);
             icons.draw_large(batch, Some((choice.0, color)), at);
             if let Some(key) = hotkey_of(hotkeys, choice) {
-                draw_hotkey(batch, font, key, at);
+                draw_hotkey(batch, font, &names[key], at);
             }
             if pointed == Some(choice) {
                 icons.draw_label(batch, choice.1, color, at);
@@ -118,11 +117,12 @@ impl SpellList {
     }
 }
 
-/// What the info box says about a spell of the list.
+/// What the info box says about a spell of the list. `names`: what the keys
+/// of the hotkeys are called.
 pub fn description(
     hero: &Character,
     (spell, source): (Spell, Source),
-    hotkeys: &Hotkeys,
+    (hotkeys, names): (&Hotkeys, &[String]),
 ) -> Vec<String> {
     let name = spell.name().to_uppercase();
     let mut lines = match source {
@@ -150,9 +150,9 @@ pub fn description(
         }
     };
     if let Some(key) = hotkey_of(hotkeys, (spell, source)) {
-        lines.push(format!("HOTKEY: F{}", key + 1));
+        lines.push(format!("HOTKEY: {}", names[key]));
     } else {
-        lines.push("F1 TO F8: MAKE A HOTKEY".into());
+        lines.push(format!("{} TO {}: MAKE A HOTKEY", names[0], names[7]));
     }
     lines
 }

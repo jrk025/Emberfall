@@ -11,6 +11,14 @@ use crate::path::{Terrain, can_step, find_path, step};
 
 /// Ticks to walk one square (0.4 s).
 pub const WALK_TICKS: u32 = 8;
+/// A step is made of so many parts, and each walk frame shows for
+/// [`FRAME_PARTS`] of them.
+const STEP_PARTS: u32 = WALK_TICKS * WALK_PACE;
+const FRAME_PARTS: u32 = STEP_PARTS / WALK_FRAMES;
+/// How many parts of a step one tick makes, and with the fast walk (five
+/// ticks a step).
+pub(crate) const WALK_PACE: u32 = 5;
+pub(crate) const FAST_PACE: u32 = 8;
 /// Ticks each stand-animation frame is shown.
 pub const STAND_TICKS_PER_FRAME: u32 = 4;
 /// Frames in the town stand animation.
@@ -40,8 +48,8 @@ pub enum Activity {
         from: GridPos,
         /// The square being entered.
         to: GridPos,
-        /// Ticks of this step done so far (0..WALK_TICKS).
-        tick: u32,
+        /// Parts of this step done so far (0..STEP_PARTS).
+        done: u32,
     },
     /// Swinging the weapon (in the facing direction).
     Attacking {
@@ -159,6 +167,8 @@ pub struct Player {
     /// Feet position in world pixels after the previous and current tick.
     previous: Vec2,
     current: Vec2,
+    /// How many of a step's parts each tick makes.
+    pub(crate) pace: u32,
     /// Stats, life and experience.
     pub stats: Character,
 }
@@ -179,6 +189,7 @@ impl Player {
             cast: None,
             previous: at,
             current: at,
+            pace: WALK_PACE,
             stats: Character::warrior(),
         }
     }
@@ -276,10 +287,20 @@ impl Player {
     pub fn follow(&mut self, moves: &Moves) {
         self.square = moves.square;
         self.facing = moves.facing;
+        if let Activity::Walking {
+            done: now @ 1.., ..
+        } = moves.activity
+        {
+            let before = match self.activity {
+                Activity::Walking { done, .. } if done < now => done,
+                _ => 0,
+            };
+            self.pace = (now - before).clamp(WALK_PACE, FAST_PACE);
+        }
         self.activity = moves.activity;
         let at = match self.activity {
-            Activity::Walking { from, to, tick } => {
-                let way = tick.min(WALK_TICKS) as f32 / WALK_TICKS as f32;
+            Activity::Walking { from, to, done } => {
+                let way = done.min(STEP_PARTS) as f32 / STEP_PARTS as f32;
                 pillar_center(from).lerp(pillar_center(to), way)
             }
             _ => pillar_center(self.square),
@@ -472,12 +493,12 @@ impl Player {
             }
         }
         match &mut self.activity {
-            Activity::Walking { from, to, tick } => {
-                *tick += 1;
-                let (from, to, done) = (*from, *to, *tick);
+            Activity::Walking { from, to, done } => {
+                *done = (*done + self.pace).min(STEP_PARTS);
+                let (from, to, done) = (*from, *to, *done);
                 self.current =
-                    pillar_center(from).lerp(pillar_center(to), done as f32 / WALK_TICKS as f32);
-                if done == WALK_TICKS {
+                    pillar_center(from).lerp(pillar_center(to), done as f32 / STEP_PARTS as f32);
+                if done == STEP_PARTS {
                     // Arrived on the new square; carry straight on if there
                     // are more steps, so walking never pauses between squares.
                     self.square = to;
@@ -502,7 +523,11 @@ impl Player {
     /// True on the ticks a foot comes down: the first and fifth frame of
     /// each step (see `docs/mechanics/sound.md`).
     pub fn footfall(&self) -> bool {
-        matches!(self.activity, Activity::Walking { tick: 1 | 5, .. })
+        let Activity::Walking { done, .. } = self.activity else {
+            return false;
+        };
+        let ticked = done.saturating_sub(self.pace) + 1..=done;
+        [1, 5].iter().any(|f| ticked.contains(&(f * FRAME_PARTS)))
     }
 
     /// True on the first tick of a cast (when its sound plays).
@@ -566,7 +591,7 @@ impl Player {
                 self.activity = Activity::Walking {
                     from: self.square,
                     to: step(self.square, dir),
-                    tick: 0,
+                    done: 0,
                 };
                 false
             }
@@ -607,6 +632,25 @@ impl Player {
         }
     }
 
+    /// The pose to draw `alpha` (0-1) of the way from the previous tick to
+    /// the current one. The fast walk makes more than one frame in a tick,
+    /// so all are shown, and the legs move until the feet stop.
+    pub fn pose_at(&self, alpha: f32) -> Pose {
+        let done = match self.activity {
+            Activity::Walking {
+                done: done @ 1.., ..
+            } => done,
+            Activity::Walking { .. } | Activity::Standing { .. } => STEP_PARTS,
+            _ => return self.pose(),
+        };
+        if self.pace == WALK_PACE || self.previous == self.current {
+            return self.pose();
+        }
+        let before = done.saturating_sub(self.pace) as f32;
+        let now = before + (done as f32 - before) * alpha;
+        Pose::Walk((now / FRAME_PARTS as f32).ceil() as u32 % WALK_FRAMES)
+    }
+
     /// The animation and frame to show (town stand frame numbers; the
     /// dungeon's shorter stand animation wraps around).
     pub fn pose(&self) -> Pose {
@@ -614,7 +658,7 @@ impl Player {
             Activity::Standing { ticks } => {
                 Pose::Stand(ticks / STAND_TICKS_PER_FRAME % TOWN_STAND_FRAMES)
             }
-            Activity::Walking { tick, .. } => Pose::Walk(tick % WALK_FRAMES),
+            Activity::Walking { done, .. } => Pose::Walk(done / FRAME_PARTS % WALK_FRAMES),
             Activity::Attacking { tick } => {
                 // A faster swing shows the same movement in less time.
                 let (frames, _) = self.stats.class.attack_timing(self.stats.gear.weapon_look);
@@ -695,12 +739,77 @@ mod tests {
     }
 
     #[test]
+    fn a_faster_pace_takes_five_ticks_with_the_same_footsteps() {
+        for (pace, ticks, steps) in [(WALK_PACE, 16, 4), (FAST_PACE, 10, 4)] {
+            let mut p = Player::new((2, 2));
+            p.pace = pace;
+            p.go_to((2, 4), false);
+            let (mut took, mut feet) = (0, 0);
+            loop {
+                let arrived = p.tick(&Field) == Some(PlayerEvent::Arrived);
+                took += 1;
+                feet += u32::from(p.footfall());
+                if arrived {
+                    break;
+                }
+                assert!(took < 100, "never arrived");
+            }
+            assert_eq!(
+                (p.square(), took, feet),
+                ((2, 4), ticks, steps),
+                "pace {pace}"
+            );
+        }
+        // Switched on in the middle of a step, the step still ends.
+        let mut p = Player::new((2, 2));
+        p.go_to((2, 3), false);
+        p.tick(&Field);
+        p.pace = FAST_PACE;
+        for _ in 0..5 {
+            p.tick(&Field);
+        }
+        assert_eq!(p.square(), (2, 3));
+    }
+
+    #[test]
+    fn the_fast_walk_shows_every_frame_until_the_feet_stop() {
+        let mut p = Player::new((2, 2));
+        p.pace = FAST_PACE;
+        // Another computer sees the same.
+        let mut seen = Player::new((2, 2));
+        p.go_to((2, 4), false);
+        let mut frames = Vec::new();
+        for _ in 0..10 {
+            p.tick(&Field);
+            seen.follow(&p.moves());
+            for alpha in [0.1, 0.3, 0.5, 0.7, 0.9] {
+                assert_eq!(p.pose_at(alpha), seen.pose_at(alpha));
+                match p.pose_at(alpha) {
+                    Pose::Walk(f) if frames.last() == Some(&f) => {}
+                    Pose::Walk(f) => frames.push(f),
+                    other => panic!("{other:?} while moving"),
+                }
+            }
+        }
+        let expected: Vec<u32> = (1..=16).map(|f| f % WALK_FRAMES).collect();
+        assert_eq!(frames, expected);
+        p.tick(&Field);
+        assert!(matches!(p.pose_at(0.25), Pose::Stand(_)));
+    }
+
+    #[test]
     fn a_new_click_waits_for_the_current_step_and_poses_follow() {
         let mut p = Player::new((2, 2));
         assert_eq!(p.pose(), Pose::Stand(0));
         p.go_to((2, 8), false);
         p.tick(&Field);
-        assert!(matches!(p.activity(), Activity::Walking { tick: 1, .. }));
+        assert!(matches!(
+            p.activity(),
+            Activity::Walking {
+                done: WALK_PACE,
+                ..
+            }
+        ));
         assert_eq!(p.pose(), Pose::Walk(1));
         assert_eq!(p.facing(), Direction::SouthWest);
         // Change of mind halfway through the first step.

@@ -7,7 +7,7 @@ use d1_core::character::Character;
 use d1_core::inventory::{BELT_SIZE, BodySlot, GRID_HEIGHT, GRID_WIDTH};
 use d1_core::item::{Item, Quality};
 use d1_core::item_data::{CURSOR_FRAMES_BEFORE_ITEMS, DROP_ANIMATION_WIDTH, Equip, item_tables};
-use d1_core::level::pillar_center;
+use d1_core::level::{GridPos, pillar_center};
 use d1_core::stash::{STASH_HEIGHT, STASH_WIDTH, Stash};
 use d1_core::world::{Area, World};
 use d1_formats::{IndexedImage, Translation};
@@ -250,12 +250,18 @@ fn item_shade(usable: bool) -> Shade {
     Shade::PLAIN.recolored(if usable { 0 } else { RED_ITEM })
 }
 
-/// Adds the floor items the player can see to this frame's list of things
+/// Adds the floor items in sight or where `lit` says light falls to this frame's list of things
 /// on the level (before everyone else, so they lie under them).
-pub fn collect_floor(visible: &mut Vec<Standing>, world: &World, sprites: &ItemSprites) {
+pub fn collect_floor(
+    visible: &mut Vec<Standing>,
+    world: &World,
+    sprites: &ItemSprites,
+    lit: impl Fn(GridPos) -> bool,
+) {
     let tables = item_tables();
     for floor_item in &world.items {
-        if world.area != Area::Town && !world.vision.is_visible(floor_item.square) {
+        let at = floor_item.square;
+        if world.area != Area::Town && !world.vision.is_visible(at) && !lit(at) {
             continue;
         }
         let Some(frames) = tables
@@ -372,6 +378,8 @@ pub struct PanelState<'a> {
     pub split: Option<&'a GoldSplit>,
     /// The game's clock (for the box's spinning mark).
     pub ticks: u64,
+    /// What the keys of the belt are called.
+    pub belt_keys: &'a [String],
 }
 
 /// Draws the belt's items, the inventory panel (if open) and the item on
@@ -389,7 +397,14 @@ pub fn build(
         .cursor
         .filter(|_| state.held.is_none())
         .and_then(|point| layout.spot_at(point, state.open));
-    draw_belt(batch, fonts, (sprites, control_panel), hero, hover, place);
+    draw_belt(
+        batch,
+        fonts,
+        (sprites, control_panel),
+        hero,
+        (hover, state.belt_keys),
+        place,
+    );
     if let Some((by, strength)) = state.shown {
         let began = batch.len();
         draw_panel(batch, sprites, hero, hover, layout.panel);
@@ -414,11 +429,11 @@ fn draw_belt(
     fonts: &Fonts,
     (sprites, control_panel): (&ItemSprites, &PanelArt),
     hero: &Character,
-    hover: Option<Spot>,
+    (hover, keys): (Option<Spot>, &[String]),
     place: &ControlPanel,
 ) {
     let [left, top] = place.belt();
-    for slot in 0..BELT_SIZE {
+    for (slot, key) in keys.iter().enumerate() {
         let Some(item) = hero.inventory.belt(slot) else {
             continue;
         };
@@ -427,10 +442,7 @@ fn draw_belt(
         let look = (hero.can_use(item), hover == Some(Spot::Belt(slot)));
         sprites.draw(batch, item, look, pos, [CELL - 1.0; 2]);
         let key_at = [pos[0] + CELL - 2.0, pos[1] + CELL - 14.0];
-        let key = (slot + 1).to_string();
-        fonts
-            .small
-            .draw_right(batch, &key, key_at, TextColor::White);
+        fonts.small.draw_right(batch, key, key_at, TextColor::White);
     }
 }
 
