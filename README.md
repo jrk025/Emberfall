@@ -10,6 +10,8 @@
 
 # Discord server: https://discord.com/invite/6VZvaekayf
 
+# Support: https://ko-fi.com/burek025
+
 # What is Emberfall
 
 Emberfall plays **Diablo** (1996) and its expansion **Hellfire** with a new
@@ -104,11 +106,20 @@ The AI also worked under fixed rules: no game files in the repository, no
 copied code or text from any other project, and small, described steps. The
 design decisions are written down in [ENGINE.md](ENGINE.md).
 
-# Free, Forever, No Donations
+# Free, and How to Support It
 
-Emberfall is a free, non-commercial hobby project. **It does not take
-donations or money in any form, anywhere, and must never be sold.** Anyone
-asking for money for Emberfall is not connected to it.
+Emberfall is a free, non-commercial hobby project, and **it must never be
+sold**. Everyone gets the same game: there are no paid features and no early
+versions for money.
+
+If you like it and want to support its author, you can do that here:
+
+**<https://ko-fi.com/burek025>**
+
+It is completely optional, and you get nothing extra for it. A donation is a
+gift to the author, not a payment for the game or for anything in it. This is
+the only donation page: anyone else asking for money for Emberfall is not
+connected to it.
 
 # The Only Real Source
 
