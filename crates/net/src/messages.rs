@@ -14,7 +14,7 @@ use crate::belongings::{Belongings, Vitals};
 pub(crate) const GAME: &str = "d1-in-rust";
 /// Goes up whenever a message (or the data the game is made from) changes:
 /// only the same versions play together.
-pub(crate) const VERSION: u32 = 9;
+pub(crate) const VERSION: u32 = 10;
 
 /// What a guest tells the host.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,6 +65,9 @@ pub(crate) enum ToGuest {
     Quests(Box<Quests>),
     /// The guest's hero has come to another area.
     Place(Box<Place>),
+    /// Diablo is dead and the host goes on in a harder game with this seed:
+    /// the guest's hero is in town there.
+    NewGame(u64, Box<Place>),
     /// Townsperson number `0` tells the guest's hero this.
     Talk(usize, Talk),
     /// Somebody came, went or said something.

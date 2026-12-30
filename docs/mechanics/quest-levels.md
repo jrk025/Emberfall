@@ -67,7 +67,8 @@ Skeleton King stands at (35, 47), with his skeletons from the map.
 * Reading the ancient tome at (23, 37) teaches the hero one more level of
   Guardian (up to 15) and finishes the quest; a Guardian appears at the
   book's square moved by (−2, −4), and a short message says what the
-  tome taught (our words).
+  tome taught (our words). With several players one reads it and everybody in
+  the game learns, wherever they are (in the original only the reader does).
 
 ## Poisoned Water Supply
 

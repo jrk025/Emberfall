@@ -13,7 +13,7 @@ use crate::inventory::{BELT_SIZE, BodySlot};
 use crate::item::{INDESTRUCTIBLE, Item, MAX_GOLD, Quality};
 use crate::item_data::{item_tables, spells};
 use crate::monster_data::monster_kinds;
-use crate::origin::Origin;
+use crate::origin::{Origin, made};
 use crate::quest::{QuestId, QuestState, Quests, Status};
 
 /// Diablo leaves this number of Hellfire's table, the Sorcerer's other first
@@ -45,9 +45,13 @@ fn number_of(base: usize, hellfire: bool) -> Option<u16> {
     numbers.find(|&n| base_of(n, hellfire) == Some(base))
 }
 
+/// An item we gave to the original, as it is there and as it is here.
+type Known = (OriginalItem, Item);
+
 /// Makes an item of the original again. `None` if there is no such thing in
-/// our game.
-fn remake(item: &OriginalItem, hellfire: bool) -> Option<Item> {
+/// our game. If we gave it there ourselves (it is in `known`), it is still
+/// what it was here: the original has nothing like our own unique items.
+fn remake(item: &OriginalItem, hellfire: bool, known: &mut Vec<Known>) -> Option<Item> {
     let base = base_of(item.number, hellfire)?;
     if item.number == 0 {
         return Some(Item::gold(i32::from(item.gold).clamp(1, MAX_GOLD)));
@@ -57,7 +61,14 @@ fn remake(item: &OriginalItem, hellfire: bool) -> Option<Item> {
         made: item.made,
         hellfire,
     };
-    let mut made = origin.make(base);
+    // Others forget that it is unique if they don't make a unique item of it.
+    let mark = |item: &OriginalItem| (item.seed, item.made & !made::UNIQUE, item.number);
+    let same = |(there, _): &Known| mark(there) == mark(item);
+    // Each is used once: two of a kind can still have different powers.
+    let mut made = match known.iter().position(same) {
+        Some(index) => known.remove(index).1,
+        None => origin.make(base),
+    };
     made.identified = item.identified || made.quality == Quality::Normal;
     made.max_durability = i32::from(item.durability.1);
     made.durability = i32::from(item.durability.0).min(made.max_durability);
@@ -80,6 +91,10 @@ pub fn class_of(hero: &OriginalHero) -> Option<Class> {
 /// The hero `from` as one of ours, and how many of their things couldn't come
 /// along.
 pub fn bring_over(from: &OriginalHero) -> (Character, usize) {
+    bring_with(from, Vec::new())
+}
+
+fn bring_with(from: &OriginalHero, mut known: Vec<Known>) -> (Character, usize) {
     let class = class_of(from).unwrap_or(Class::Warrior);
     let mut hero = Character::new(class.data());
     hero.name.clone_from(&from.name);
@@ -109,6 +124,7 @@ pub fn bring_over(from: &OriginalHero) -> (Character, usize) {
     let mut keep = |item: &OriginalItem, place: &mut dyn FnMut(Item) -> Option<Item>| match remake(
         item,
         from.hellfire,
+        &mut known,
     ) {
         Some(item) => homeless.extend(place(item)),
         None => lost += 1,
@@ -191,6 +207,12 @@ fn write_down(item: &Item, spare: u32, hellfire: bool) -> Option<OriginalItem> {
 /// `hero` (with `held` in the hand) as an original hero, and how many items
 /// couldn't be converted. Quest progress is not converted.
 pub fn hand_over(hero: &Character, held: Option<&Item>) -> (OriginalHero, usize) {
+    let (original, lost, _) = hand_all_over(hero, held);
+    (original, lost)
+}
+
+/// The same, with every item as it is there and here.
+fn hand_all_over(hero: &Character, held: Option<&Item>) -> (OriginalHero, usize, Vec<Known>) {
     let mut hero = hero.clone();
     let mut lost = 0;
     if let Some(held) = held {
@@ -199,11 +221,13 @@ pub fn hand_over(hero: &Character, held: Option<&Item>) -> (OriginalHero, usize)
     find_origins(&mut hero);
     let hellfire = hero.hellfire;
     let mut spare = 0u32;
+    let mut known = Vec::new();
     let mut write = |item: &Item| {
         // No two piles of gold may have the same seed.
         spare += 1;
         let written = write_down(item, spare.wrapping_mul(0x9E37_79B9), hellfire);
         lost += usize::from(written.is_none());
+        known.extend(written.map(|there| (there, item.clone())));
         written
     };
     let things = &hero.inventory;
@@ -251,18 +275,30 @@ pub fn hand_over(hero: &Character, held: Option<&Item>) -> (OriginalHero, usize)
         game: None,
         fingerprint: 0,
     };
-    (original, lost)
+    (original, lost, known)
 }
 
-/// `hero` has played on in the original and is now `there`. What only we know
-/// of them stays.
-pub fn come_back(hero: &Character, there: &OriginalHero) -> (Character, usize) {
-    let (mut back, lost) = bring_over(there);
+/// `hero`, who had `held` in the hand, has played on in the original and is now
+/// `there`. What only we know of them and their things stays.
+pub fn come_back(
+    hero: &Character,
+    held: Option<&Item>,
+    there: &OriginalHero,
+) -> (Character, usize) {
+    let (_, _, known) = hand_all_over(hero, held);
+    let (mut back, lost) = bring_with(there, known);
     back.name.clone_from(&hero.name);
     back.found_uniques = hero.found_uniques;
     back.deepest_level = hero.deepest_level;
     back.kills = hero.kills.clone();
     back.hardcore = hero.hardcore;
+    back.beaten = hero.beaten;
+    back.bounty = hero.bounty.clone();
+    back.bounties_done = hero.bounties_done;
+    back.record = hero.record.clone();
+    back.rested_ticks = hero.rested_ticks;
+    back.rest_again_at = hero.rest_again_at;
+    back.boxes_this_visit = hero.boxes_this_visit;
     (back, lost)
 }
 
@@ -317,7 +353,6 @@ mod tests {
     use super::*;
     use crate::item::Making;
     use crate::item_data::base;
-    use crate::origin::made;
     use crate::rng::Rng;
 
     fn item(seed: u32, made: u16, number: u16, durability: u8) -> OriginalItem {
@@ -403,7 +438,7 @@ mod tests {
     /// Things whose seeds and powers are known from the original.
     #[test]
     fn items_are_made_as_the_original_does() {
-        let made = |item| remake(&item, false).unwrap();
+        let made = |item| remake(&item, false, &mut Vec::new()).unwrap();
         // Dropped by a monster.
         let ring = made(item(1_884_424_756, 6 | 256 | 64, 151, 0));
         assert_eq!(ring.magic_name, "Steel Ring of the jaguar");
@@ -429,7 +464,7 @@ mod tests {
         let club = made(worn);
         assert_eq!((club.durability, club.max_durability), (11, 20));
         assert_eq!(club.quality, Quality::Normal);
-        assert!(remake(&item(1, 0, 22, 0), false).is_none());
+        assert!(remake(&item(1, 0, 22, 0), false, &mut Vec::new()).is_none());
     }
 
     #[test]
@@ -502,6 +537,12 @@ mod tests {
             hero.name = "Wanderer".to_string();
             (hero.level, hero.exp, hero.stat_points) = (14, 300_000, 3);
             hero.spell_levels[4] = 2;
+            // Only we know these.
+            hero.hardcore = true;
+            hero.beaten = Some(Difficulty::Nightmare);
+            (hero.bounties_done, hero.boxes_this_visit) = (4, 1);
+            (hero.rested_ticks, hero.rest_again_at) = (500, 9000);
+            hero.record.played_ticks = 7000;
             let making = Making {
                 level: 20,
                 unique_chance: 15,
@@ -532,12 +573,58 @@ mod tests {
                 .unwrap()
                 .hero;
             assert!(there.game.is_none());
-            let (back, lost) = come_back(&hero, &there);
+            let (back, lost) = come_back(&hero, Some(&held), &there);
             assert_eq!(lost, 0);
             let mut expected = hero.clone();
             assert!(expected.inventory.auto_place(held).is_ok());
             assert!(back == expected, "{class:?}");
         }
+    }
+
+    #[test]
+    fn our_own_unique_items_stay_what_they_are() {
+        let rng = &mut Rng::new(5);
+        let uniques = item_tables().uniques.iter().enumerate();
+        for (unique, data) in uniques.filter(|(_, u)| u.ember) {
+            let mut hero = Character::new(Class::Warrior.data());
+            let mut item = Item::unique_item(unique, rng);
+            item.identified = true;
+            assert!(hero.inventory.auto_place(item.clone()).is_ok());
+            let (mut there, _) = hand_over(&hero, None);
+            // It was worn down there.
+            there.inventory[0].item.durability.0 = 0;
+            there.inventory[0].item.made &= !made::UNIQUE;
+            item.durability = 0;
+            let (back, lost) = come_back(&hero, None, &there);
+            assert_eq!((lost, back.inventory.grid().len()), (0, 1));
+            let came = &back.inventory.grid()[0].item;
+            assert_eq!(came.magic_name, data.name);
+            assert_eq!((came.unique, came.bonuses), (item.unique, item.bonuses));
+            assert_eq!((came.durability, came.armor), (0, item.armor));
+        }
+    }
+
+    #[test]
+    fn two_of_a_kind_keep_their_own_powers() {
+        let rng = &mut Rng::new(5);
+        let uniques = &item_tables().uniques;
+        let ring = uniques.iter().position(|u| u.name == "Ring of Engagement");
+        let mut hero = Character::new(Class::Warrior.data());
+        for _ in 0..4 {
+            let ring = Item::unique_item(ring.unwrap(), rng);
+            assert!(hero.inventory.auto_place(ring).is_ok());
+        }
+        let (back, _) = come_back(&hero, None, &hand_over(&hero, None).0);
+        let powers = |hero: &Character| -> Vec<_> {
+            let rings = hero.inventory.all_items();
+            rings.map(|ring| ring.bonuses).collect()
+        };
+        assert_ne!(
+            powers(&hero)[0],
+            powers(&hero)[1],
+            "the test needs two kinds"
+        );
+        assert_eq!(powers(&back), powers(&hero));
     }
 
     #[test]

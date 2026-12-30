@@ -6,7 +6,7 @@
 #![allow(clippy::result_large_err)]
 
 use crate::character::{Character, Class, Stat};
-use crate::inventory::{BodySlot, Inventory};
+use crate::inventory::BodySlot;
 use crate::item::{Item, Quality, droppable, rnd};
 use crate::item_data::{BaseItem, ItemClass, ItemKind, Misc, base, item_tables, spells};
 use crate::origin::{Origin, made};
@@ -246,15 +246,8 @@ impl Shops {
         let mut inventory = hero.inventory.clone();
         inventory.take_gold(price);
         let item = item.clone();
-        let belt_ok = Inventory::fits_belt(&item) && hero.can_use(&item);
-        let placed = if belt_ok {
-            inventory
-                .auto_belt(item)
-                .or_else(|item| inventory.auto_place(item))
-        } else {
-            inventory.auto_place(item)
-        };
-        if placed.is_err() {
+        let belt_ok = hero.can_use(&item);
+        if inventory.stow(item, belt_ok).is_err() {
             return Err(ShopError::NoRoom);
         }
         hero.inventory = inventory;

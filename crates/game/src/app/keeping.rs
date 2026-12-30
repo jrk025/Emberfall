@@ -94,7 +94,7 @@ impl App {
     }
 
     /// A hero who plays with others: only they are kept, not the game.
-    fn saved_friend(&self) -> SavedFriend {
+    pub(super) fn saved_friend(&self) -> SavedFriend {
         let mut hero = self.world.player.stats.clone();
         // The dead begin their next game barely alive.
         hero.life = hero.life.max(POINT.min(hero.max_life));
@@ -159,8 +159,7 @@ impl App {
     /// are asked whether to go on to the next difficulty.
     pub(super) fn win(&mut self) {
         let difficulty = self.world.quests.difficulty;
-        let hero = &mut self.world.player.stats;
-        hero.beaten = hero.beaten.max(Some(difficulty));
+        self.world.player.stats.has_beaten(difficulty);
         if self.party.is_some() {
             return;
         }

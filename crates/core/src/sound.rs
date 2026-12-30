@@ -200,6 +200,17 @@ pub fn item_sounds(item: &Item) -> Option<&'static ItemSounds> {
     sound_tables().item(&tables.drop_animations[animation].file)
 }
 
+/// The tick of its fall on which `item`'s sound starts: at the top, so that
+/// it hits the ground together with the item. The magic rock doesn't fall.
+pub fn drop_sound_tick(item: &Item) -> u32 {
+    let tables = item_tables();
+    let animation = tables.drop_animation(item.graphic);
+    let falling = animation
+        .map(|i| &tables.drop_animations[i])
+        .filter(|a| a.file != "rock");
+    falling.map_or(0, |a| (a.frames - 1) / 2)
+}
+
 /// Which music plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Music {

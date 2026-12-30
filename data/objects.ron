@@ -32,7 +32,7 @@
     (id: "crucified_skeleton_1", file: "cruxsk1", width: 96, name: "Crucified Skeleton", frame: 1, frames: 15, solid: true, breakable: true, select: 3),
     (id: "crucified_skeleton_2", file: "cruxsk2", width: 96, name: "Crucified Skeleton", frame: 1, frames: 15, solid: true, breakable: true, select: 3),
     (id: "crucified_skeleton_3", file: "cruxsk3", width: 96, name: "Crucified Skeleton", frame: 1, frames: 15, solid: true, breakable: true, select: 3),
-    (id: "rock_stand", file: "rockstan", width: 96, name: "Magic Rock", frame: 1, solid: true, missiles_pass: true),
+    (id: "rock_stand", file: "rockstan", width: 96, name: "Magic Rock", frame: 1, solid: true, missiles_pass: true, select: 3),
     (id: "angel", file: "angel", width: 96, frame: 1, solid: true),
     (id: "ancient_tome", file: "book2", width: 96, name: "Ancient Tome", frame: 1, solid: true, missiles_pass: true, select: 3),
     (id: "burning_cross", file: "burncros", width: 160, frames: 10, ticks: 0, animated: true, solid: true, bright: true, light: 5),

@@ -10,6 +10,7 @@ use std::mem::swap;
 
 use d1_assets::Assets;
 
+use super::quest_levels::BONE_TOME_MESSAGE;
 use super::{Area, Arrival, HeroId, World, WorldEvent, town_portal};
 use crate::character::{Character, POINT};
 use crate::player::Player;
@@ -100,11 +101,24 @@ impl Realm<'_> {
             }
             true
         });
+        let taught = WorldEvent::Message(BONE_TOME_MESSAGE);
+        if let Some(&(reader, _)) = events.iter().find(|(_, e)| *e == taught) {
+            // One reads it, and everybody in the game learns.
+            let friends: Vec<HeroId> = self.heroes().map(|(id, _)| id).collect();
+            for id in friends.into_iter().filter(|&id| id != reader) {
+                self.as_hero(id, |world| world.player.stats.learn_from_bone_tome());
+                events.push((id, taught));
+            }
+        }
         if events.iter().any(|(_, e)| *e == WorldEvent::Victory) {
             // The game is won for those on other levels, too.
             events.retain(|(_, e)| *e != WorldEvent::Victory);
-            let all = self.heroes().map(|(id, _)| (id, WorldEvent::Victory));
-            events.extend(all);
+            let all: Vec<HeroId> = self.heroes().map(|(id, _)| id).collect();
+            let difficulty = self.here.quests.difficulty;
+            for id in all {
+                self.as_hero(id, |world| world.player.stats.has_beaten(difficulty));
+                events.push((id, WorldEvent::Victory));
+            }
         }
         events
     }

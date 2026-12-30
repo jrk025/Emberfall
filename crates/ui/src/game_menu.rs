@@ -172,6 +172,8 @@ pub enum Choice {
     Echo,
     Animations,
     MonsterLife,
+    /// Life bars over the other heroes, on or off.
+    FriendLife,
     ExpText,
     CompareItems,
     MoveWindows,
@@ -213,7 +215,14 @@ fn is_ours(choice: Choice) -> bool {
     use Choice::*;
     let play = matches!(
         choice,
-        Speed | MonsterLife | ExpText | CompareItems | Animations | MoveWindows | FastTown
+        Speed
+            | MonsterLife
+            | FriendLife
+            | ExpText
+            | CompareItems
+            | Animations
+            | MoveWindows
+            | FastTown
     );
     let extras = matches!(
         choice,
@@ -252,6 +261,8 @@ pub struct Values {
     pub animations: bool,
     /// Bars show how much life the monsters have left.
     pub monster_life: bool,
+    /// Bars show the life of the other heroes in multiplayer.
+    pub friend_life: bool,
     /// The experience of a kill floats up from the monster.
     pub exp_text: bool,
     /// Items in the inventory are compared with what the hero wears.
@@ -526,6 +537,12 @@ impl GameMenu {
                     "MONSTER LIFE",
                     v.monster_life,
                     "BARS SHOW HOW MUCH LIFE THE MONSTERS HAVE LEFT",
+                ),
+                switch(
+                    FriendLife,
+                    "FRIENDS' LIFE",
+                    v.friend_life,
+                    "MULTIPLAYER: BARS SHOW HOW MUCH LIFE THE OTHERS HAVE LEFT",
                 ),
                 switch(
                     ExpText,
@@ -1475,7 +1492,7 @@ mod tests {
         menu.point((NAME_LEFT, row_y(2)), &v, width);
         assert_eq!(menu.line, 3);
         menu.point((CENTER, BACK_TOP + 8.0), &v, width);
-        assert_eq!(menu.line, 8);
+        assert_eq!(menu.line, 9);
         menu.point(tab_middle(Tab::Sound), &v, width);
         assert_eq!((menu.line, menu.page), (0, Page::Settings(Tab::Game)));
     }

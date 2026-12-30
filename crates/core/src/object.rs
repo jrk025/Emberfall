@@ -423,6 +423,11 @@ impl Object {
         }
     }
 
+    /// True if a trap waits in it that a Rogue can see.
+    pub fn is_trapped(&self) -> bool {
+        self.trap.is_some() && self.name().is_some()
+    }
+
     /// True while it blocks walking.
     pub fn is_solid(&self) -> bool {
         match self.what {

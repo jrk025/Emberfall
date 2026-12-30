@@ -195,6 +195,40 @@ impl Theme {
         }
     }
 
+    /// The pillars (first and last of each run) that show `stairs` in this
+    /// theme: a click on any of them
+    /// is meant for the stairs (see "Stairs triggers" in
+    /// `docs/mechanics/dungeons.md`).
+    pub fn stairs_pillars(self, stairs: Stairs) -> &'static [(u16, u16)] {
+        match (self, stairs) {
+            (Theme::Cathedral, Stairs::Up) => &[(126, 126), (128, 132), (134, 134), (136, 139)],
+            (Theme::Cathedral, Stairs::Down) => &[(105, 109), (111, 111), (113, 114), (117, 117)],
+            (Theme::Cathedral, Stairs::Town(_)) => &[],
+            (Theme::Catacombs, Stairs::Up) => &[(265, 266)],
+            (Theme::Catacombs, Stairs::Down) => &[(268, 271)],
+            (Theme::Catacombs, Stairs::Town(_)) => &[(557, 558)],
+            (Theme::Caves, Stairs::Up) => &[(169, 182)],
+            (Theme::Caves, Stairs::Down) => &[(161, 168)],
+            (Theme::Caves, Stairs::Town(_)) => &[(181, 181), (547, 559)],
+            (Theme::Hell, Stairs::Up) => &[(81, 82), (89, 89)],
+            (Theme::Hell, Stairs::Down) => &[(119, 119), (129, 132), (352, 383)],
+            (Theme::Hell, Stairs::Town(_)) => &[(420, 421), (428, 428)],
+            (Theme::Nest, Stairs::Up) => &[(64, 77)],
+            (Theme::Nest, Stairs::Down) => &[(56, 63)],
+            (Theme::Nest, Stairs::Town(_)) => &[(78, 91)],
+            (Theme::Crypt, Stairs::Up) => &[(148, 154), (156, 158)],
+            (Theme::Crypt, Stairs::Down) => &[
+                (124, 125),
+                (128, 128),
+                (130, 131),
+                (134, 135),
+                (139, 139),
+                (141, 141),
+            ],
+            (Theme::Crypt, Stairs::Town(_)) => &[(171, 178), (183, 183)],
+        }
+    }
+
     /// Facts about the theme's stairs and fill tile.
     fn facts(self) -> ThemeFacts {
         match self {

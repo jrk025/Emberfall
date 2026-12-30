@@ -6,8 +6,11 @@ use d1_assets::Assets;
 use d1_core::character::Character;
 use d1_core::inventory::{BELT_SIZE, BodySlot, GRID_HEIGHT, GRID_WIDTH};
 use d1_core::item::{Item, Quality};
-use d1_core::item_data::{CURSOR_FRAMES_BEFORE_ITEMS, DROP_ANIMATION_WIDTH, Equip, item_tables};
+use d1_core::item_data::{
+    CURSOR_FRAMES_BEFORE_ITEMS, DROP_ANIMATION_WIDTH, Equip, base, item_tables,
+};
 use d1_core::level::{GridPos, pillar_center};
+use d1_core::object::{QuestThing, What};
 use d1_core::stash::{STASH_HEIGHT, STASH_WIDTH, Stash};
 use d1_core::world::{Area, World};
 use d1_formats::{IndexedImage, Translation};
@@ -272,19 +275,58 @@ pub fn collect_floor(
         };
         // The animation plays once, one frame per tick, then stays on its
         // last frame.
+        // (The magic rock never stops: it glows.)
         let last = frames.len().saturating_sub(1);
-        let Some(&sprite) = frames.get((floor_item.ticks as usize).min(last)) else {
-            continue;
+        let frame = if floor_item.item.data().id == MAGIC_ROCK {
+            world.ticks() as usize % ROCK_FRAMES
+        } else {
+            (floor_item.ticks as usize).min(last)
         };
-        let feet = pillar_center(floor_item.square);
-        let (w, h) = sprite.size();
-        visible.push(Standing {
-            pillar: floor_item.square,
-            pos: [feet.x - w as f32 / 2.0, feet.y + 16.0 - h as f32],
-            sprite,
-            recolor: 0,
-            full_light: false,
-        });
+        if let Some(&sprite) = frames.get(frame) {
+            visible.push(lying(at, sprite));
+        }
+    }
+}
+
+/// `sprite` as an item on the ground at `square`.
+fn lying(square: GridPos, sprite: SpriteHandle) -> Standing {
+    let feet = pillar_center(square);
+    let (w, h) = sprite.size();
+    Standing {
+        pillar: square,
+        pos: [feet.x - w as f32 / 2.0, feet.y + 16.0 - h as f32],
+        sprite,
+        recolor: 0,
+        full_light: false,
+    }
+}
+
+const MAGIC_ROCK: &str = "magic_rock";
+/// The rock's file has this many pictures of it on the ground, then as many
+/// of it up on its stand.
+const ROCK_FRAMES: usize = 10;
+
+/// Adds the magic rock on its stand, until somebody takes it (after the
+/// objects, so it lies on the stand and not behind it).
+pub fn collect_rock(
+    visible: &mut Vec<Standing>,
+    world: &World,
+    sprites: &ItemSprites,
+    lit: impl Fn(GridPos) -> bool,
+) {
+    let tables = item_tables();
+    for o in &world.objects {
+        let at = o.square;
+        let holds_it = o.what == What::Quest(QuestThing::Holder(MAGIC_ROCK)) && !o.used;
+        if !holds_it || !(world.vision.is_explored(at) || world.sees_object(at) || lit(at)) {
+            continue;
+        }
+        let frame = ROCK_FRAMES + world.ticks() as usize % ROCK_FRAMES;
+        let graphic = tables.bases[base(MAGIC_ROCK)].graphic;
+        let frames = tables.drop_animation(graphic).map(|a| &sprites.drops[a]);
+        if let Some(&sprite) = frames.and_then(|f| f.get(frame)) {
+            visible.push(lying(at, sprite));
+        }
     }
 }
 

@@ -992,6 +992,10 @@ mod tests {
         settle(&mut world);
         assert!(world.objects[chest].used);
         assert_eq!(world.items.len(), 2);
+        // The items are heard while they fall.
+        for _ in 0..10 {
+            world.tick();
+        }
         let heard = files(&mut world);
         assert!(
             heard.contains(&"sfx\\items\\chest.wav".to_string()),
@@ -1262,6 +1266,20 @@ mod tests {
         // Any amulet could be picked up: the quest is over right away.
         let quest = QuestId::HallsOfTheBlind;
         assert_eq!(world.quests.status(quest), Status::Done);
+    }
+
+    #[test]
+    fn a_click_on_the_stand_gives_the_magic_rock() {
+        let mut world = floor(5);
+        let rock = QuestThing::Holder("magic_rock");
+        let stand = put_quest(&mut world, "rock_stand", (12, 10), rock);
+        // On the stand itself, and on the rock above it.
+        for square in [(12, 10), (11, 9)] {
+            assert_eq!(world.object_at_click(square, false), Some(stand));
+        }
+        world.operate(stand);
+        settle(&mut world);
+        assert_eq!(floor_items(&world), ["magic_rock"]);
     }
 
     #[test]

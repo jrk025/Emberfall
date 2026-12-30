@@ -484,8 +484,7 @@ impl World {
     }
 
     /// Quest items that lie on a new level from the start: the fungal tome
-    /// (Black Mushroom), the golden elixir (the level below Lachdanan,
-    /// once he asked for it) and the Anvil of Fury on its island.
+    /// (Black Mushroom) and the Anvil of Fury on its island.
     pub(super) fn place_quest_items(&mut self, start: GridPos, rng: &mut Rng) {
         let depth = self.depth();
         let mushroom_quest = QuestId::BlackMushroom;
@@ -494,14 +493,6 @@ impl World {
             && self.quests.get(mushroom_quest).step == 0;
         if tome_due && self.random_quest_item("fungal_tome", start, rng) {
             self.quests.get_mut(mushroom_quest).step = mushroom::TOME_ON_LEVEL;
-        }
-        let veil = QuestId::Lachdanan;
-        let elixir_due = self.quests.in_game(veil)
-            && depth == veil.data().level + 1
-            && self.quests.status(veil) == Status::Active
-            && self.quests.get(veil).step == 0;
-        if elixir_due && self.random_quest_item("golden_elixir", start, rng) {
-            self.quests.get_mut(veil).step = 1;
         }
         if let Some(note) = self.note_here() {
             self.random_quest_item(note, start, rng);
@@ -514,6 +505,26 @@ impl World {
         {
             let item = Item::quest_item("anvil_of_fury", rng);
             let _ = self.drop_item(item, at);
+        }
+    }
+
+    /// The golden elixir lies on the level below Lachdanan once he has asked
+    /// for it. This is seen to whenever a hero comes there: they may have
+    /// been there before he asked.
+    pub(super) fn place_elixir(&mut self) {
+        let veil = QuestId::Lachdanan;
+        if self.area != Area::Dungeon(veil.data().level + 1)
+            || self.quests.status(veil) != Status::Active
+            || self.quests.get(veil).step != 0
+        {
+            return;
+        }
+        let elixir = item_data::base("golden_elixir");
+        let found = self.items.iter().any(|i| i.item.base == elixir)
+            || self.carries("golden_elixir", false);
+        let mut rng = self.rng.split();
+        if found || self.random_quest_item("golden_elixir", self.player.square(), &mut rng) {
+            self.quests.get_mut(veil).step = 1;
         }
     }
 
@@ -894,8 +905,13 @@ mod tests {
         world.area = Area::Dungeon(15);
         world.place_quest_items((60, 60), &mut Rng::new(4));
         assert_eq!(world.items.len(), 1);
+        // The heroes were there before he asked, and it comes only once.
+        world.arrived();
+        assert_eq!(world.items.len(), 1);
         world.quests.start(QuestId::Lachdanan);
-        world.place_quest_items((60, 60), &mut Rng::new(4));
+        world.arrived();
+        world.arrived();
+        assert_eq!(world.items.len(), 2);
         assert!(floor_items(&world).contains(&"golden_elixir".to_string()));
     }
 }

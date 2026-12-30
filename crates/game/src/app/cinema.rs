@@ -50,6 +50,8 @@ enum Then {
     Say(&'static str),
     /// The game is over.
     MainMenu,
+    /// Diablo is dead: the host is asked whether all go on, the others wait.
+    Together,
 }
 
 /// The movies being played.
@@ -132,10 +134,16 @@ impl App {
         }
     }
 
-    /// Diablo is dead: the ending, then the main menu.
+    /// Diablo is dead: the ending, then the main menu. With others, unless
+    /// that was the hardest game, everybody stays until the host goes on.
     pub(super) fn play_ending(&mut self) {
         self.close_panels();
-        self.play_movies(ending(self.class()), Then::MainMenu);
+        let harder = self.world.quests.difficulty.next();
+        let then = match self.party {
+            Some(_) if harder.is_some() => Then::Together,
+            _ => Then::MainMenu,
+        };
+        self.play_movies(ending(self.class()), then);
     }
 
     /// A monster says `line`; a movie may come before it.
@@ -194,6 +202,7 @@ impl App {
                 self.start_music();
                 self.show_speech(line);
             }
+            Then::Together => self.after_the_ending(),
             Then::MainMenu => {
                 let mut menu = self.menus(Menu::new);
                 if let Some((file, next)) = self.go_on.take() {
@@ -201,6 +210,14 @@ impl App {
                 }
                 self.leave_game(menu);
             }
+        }
+    }
+
+    /// The host has gone on: no more of the ending.
+    pub(super) fn cut_movies(&mut self) {
+        if let Some(cinema) = &mut self.cinema {
+            cinema.rest.clear();
+            cinema.skipped = true;
         }
     }
 

@@ -27,7 +27,8 @@ and its own intro.
 ## The Monk
 
 * Begins with strength, magic, dexterity and vitality of 25, 15, 25 and 20 and
-  a short staff; his skill is Search, which shows for a while what lies on the
+  a short staff; his skill is Search, which for a while marks items up to 8 squares
+  away on the map and shows what lies on the
   ground.
 * Does most damage with a staff or with nothing in his hands, half with any
   other weapon unless he is clumsy already; he can block without a shield.

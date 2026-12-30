@@ -1603,6 +1603,13 @@ impl App {
 
     /// One frame of the menus: time, clicks and drawing.
     fn menu_frame(&mut self, elapsed: Duration, event_loop: &ActiveEventLoop) {
+        // After Diablo the friends' game goes on behind the question.
+        self.play_on_meanwhile(elapsed);
+        if let Some(place) = self.pending_place.take() {
+            let picture = LoadingPicture::between(self.world.area, place.area(), place.arrival());
+            self.load_behind(picture, Job::Follow(Box::new(place)), event_loop);
+            return;
+        }
         self.look_for_answer(event_loop);
         self.look_for_update();
         self.look_for_games();
@@ -1734,6 +1741,14 @@ impl App {
             MenuEvent::Join(hero, address) => {
                 self.menu_sound("menu_select");
                 self.start_joining(hero, address);
+            }
+            MenuEvent::AllGoOn => {
+                self.menu_sound("menu_select");
+                self.load_behind(LoadingPicture::Game, Job::Harder, event_loop);
+            }
+            MenuEvent::LeaveFriends => {
+                self.menu_sound("menu_select");
+                self.leave_game(self.menus(Menu::new));
             }
             MenuEvent::GiveUp => {
                 self.menu_sound("menu_select");
@@ -2779,7 +2794,7 @@ impl App {
         let over_ui =
             self.debug_hover.is_none() && self.ui_cursor().is_some_and(|p| self.over_ui(p));
         self.hover_way = match (self.hover, self.hover_monster, self.hover_item) {
-            (None, None, None) => self.cursor_square,
+            (None, None, None) => self.cursor_square.and_then(|s| self.world.way_at_click(s)),
             _ => None,
         };
         if over_ui || self.shop.is_some() || self.spell_list_open {
@@ -3071,6 +3086,12 @@ impl App {
             return monster_text::description(m, &hero.kills);
         }
         let object = self.hover_object.and_then(|i| self.world.objects.get(i));
+        if let Some(object) = object.filter(|o| o.is_trapped())
+            && hero.class.class == Class::Rogue
+            && let Some(name) = object.name()
+        {
+            return one(format!("Trapped {name}"), TextColor::Red);
+        }
         if let Some(name) = object.and_then(|o| o.name()) {
             return one(name, TextColor::White);
         }
@@ -3242,7 +3263,11 @@ impl App {
         }
         let shift = self.modifiers.shift_key();
         if shift && self.world.area != Area::Town {
-            self.order(Order::AttackToward(square));
+            // Monsters stand taller than their square: the blow goes at the
+            // one pointed at, not at the floor behind it.
+            let monster = (self.hover_monster).and_then(|id| self.world.monsters.get(id));
+            let at = monster.map_or(square, |m| m.square);
+            self.order(Order::AttackToward(at));
         } else if let Some(id) = self.hover_monster {
             self.order(Order::Attack(id));
         } else if let Some(index) = self.hover {
@@ -3261,7 +3286,7 @@ impl App {
                 self.pick_up(index);
             }
         } else {
-            self.order(Order::WalkTo(square));
+            self.order(Order::WalkTo(self.hover_way.unwrap_or(square)));
         }
     }
 
@@ -3617,6 +3642,7 @@ impl App {
                 self.enter_pit(difficulty);
             }
             StoreEvent::BoxOpened => self.menu_sound("chest"),
+            StoreEvent::Paid(gold) => self.inventory_sound(&Item::gold(gold as i32)),
             StoreEvent::Rested => {
                 self.close_shop();
                 self.resting = Some((Instant::now(), false));
@@ -3823,6 +3849,7 @@ impl App {
             in_light,
             alpha,
         );
+        item_view::collect_rock(&mut self.visible, &self.world, &g.items, in_light);
         let world_rect = [view.offset[0], view.offset[1], view_size.0, view_size.1];
         let in_town = self.world.area == Area::Town;
         // The time of play in ticks: it stands still while the game does.
@@ -3989,6 +4016,7 @@ impl App {
                     &mut self.overlay_batch,
                     &g.fonts.small,
                     (&self.world, alpha),
+                    self.play.friend_life,
                     |p| on_ui(p, &view, &ui_frame, classic),
                 );
             }

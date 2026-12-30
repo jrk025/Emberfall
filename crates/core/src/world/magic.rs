@@ -183,7 +183,10 @@ impl World {
                 let Some(friend) = self.friend_for(spell, target) else {
                     return (false, None);
                 };
-                let amount = self.healing(level);
+                let mut amount = self.healing(level);
+                if self.player.stats.class.class == Class::Monk {
+                    amount += amount / 2; // three times as much, not twice
+                }
                 self.as_hero(friend, |world| {
                     let hero = &mut world.player.stats;
                     hero.life = (hero.life + amount).min(hero.max_life);
@@ -664,7 +667,8 @@ impl World {
                 };
                 let mut arrow =
                     Missile::new(kind, Owner::Trap, from, target, crate::missile::ARROW_SPEED);
-                arrow.damage = (depth * POINT, 2 * depth * POINT);
+                // In whole points, like every arrow's.
+                arrow.damage = (depth, 2 * depth);
                 arrow.level = depth;
                 self.missiles.push(arrow);
             }
@@ -1165,7 +1169,7 @@ impl World {
     }
 
     /// What a bolt leaves where it stops.
-    fn burst(&mut self, m: &Missile, spawned: &mut Vec<Missile>) {
+    pub(super) fn burst(&mut self, m: &Missile, spawned: &mut Vec<Missile>) {
         let at = m.square;
         match m.kind {
             Kind::Firebolt | Kind::MagmaBall => spawned.push(blast_at(Blast::Small, at, m.owner)),
@@ -1189,7 +1193,9 @@ impl World {
             Kind::Acid => {
                 spawned.push(blast_at(Blast::AcidSplash, at, m.owner));
                 let mut puddle = Missile::new(Kind::AcidPuddle, m.owner, at, at, 0);
-                puddle.damage = (m.damage.1, m.damage.1);
+                // The original gives it 1 or 2 64ths, which count as one
+                // whole point of life.
+                puddle.damage = (POINT, POINT);
                 puddle.level = m.level;
                 puddle.ticks_left = (rnd(&mut self.rng, 15) + 40 * (m.spell_level + 1)) as u32;
                 spawned.push(puddle);
@@ -1345,13 +1351,16 @@ impl World {
         if self.hurt_monster(id, damage) {
             self.level_up = true;
         }
+        if m.kind.is_arrow() && self.player.stats.gear.bonuses.knockback && monster.petrified == 0 {
+            self.knock_back(id);
+        }
         true
     }
 
     /// A monster's missile (or the hero's own fire wall) meets the hero: a
     /// roll to hit, maybe a block, resistance, then damage. Returns true if
     /// it hit (or was blocked).
-    fn missile_hits_player(&mut self, m: &Missile) -> bool {
+    pub(super) fn missile_hits_player(&mut self, m: &Missile) -> bool {
         if self.player.is_down() || self.invincible > 0 {
             return false;
         }

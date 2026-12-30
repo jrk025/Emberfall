@@ -335,6 +335,7 @@ impl Character {
             Spell::BoneSpirit => return Some(ShownEffect::ThirdOfLife),
             Spell::Healing | Spell::HealOther => {
                 let for_class = |points: i32| match self.class.class {
+                    Class::Monk if spell == Spell::HealOther => 3 * points,
                     Class::Warrior | Class::Monk => 2 * points,
                     Class::Rogue => points + points / 2,
                     Class::Sorcerer => points,

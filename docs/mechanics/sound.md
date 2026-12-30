@@ -164,8 +164,10 @@ every drink that does something.
 * Footsteps play like the original's; the options can turn them off.
 * **Echo** (the original has none). In the dungeon effects and voices echo,
   each part in its own way: long and clear in the Cathedral, short and dull
-  in the Catacombs, long but dark in the Caves, longest in Hell. Voices get
-  less than half of it, so they stay easy to understand. Nothing echoes in
+  in the Catacombs, long but dark in the Caves, longest in Hell. The
+  walls answer after 0.17 seconds, and once more softer; without that short
+  sounds (a step, a blow, a door) weren't heard to echo. Voices get a bit more
+  than half of it, so they stay easy to understand. Nothing echoes in
   town or in the menus, and neither does who isn't there: the people of the
   town when the quest log repeats their words, the voices of books and
   movies, and the music. Turned off under SOUND, DUNGEON ECHO.

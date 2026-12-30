@@ -121,7 +121,8 @@ the level is made):
 * the fungal tome, on the Black Mushroom's level (9), while the quest
   hasn't started: somewhere random with a free 5 × 5 area,
 * the golden elixir, on the level below Lachdanan (15), once he asked for
-  it: the same way,
+  it: the same way, also when the heroes had been there before he asked (it
+  is seen to whenever somebody comes to the level),
 * the Anvil of Fury, on its island (11, 11 from the set piece's corner).
 
 Picking up a quest item can move its quest on:
@@ -211,5 +212,8 @@ or finish quests and give rewards, is in `dialogue.md`.
 
 ## Where our version differs
 
-* The magic rock is held by its stand (clicking the stand gives it). In the
-  original the rock is an item lying on the stand.
+* The magic rock is held by its stand (clicking the stand or the rock on it
+  gives it). In the original the rock is an item lying on the stand. Its file
+  has 20 pictures: 10 of the rock on the ground, 10 of it on the stand; both
+  repeat, as it glows. (Until 0.2.1 the stand looked empty and the mouse
+  didn't find it.)

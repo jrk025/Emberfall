@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "d1-asset-viewer"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "d1-formats",
  "d1-mpq",
@@ -420,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "d1-assets"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "d1-formats",
  "d1-mpq",
@@ -429,7 +429,7 @@ dependencies = [
 
 [[package]]
 name = "d1-audio"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "d1-formats",
  "kira",
@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "d1-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "d1-assets",
  "d1-formats",
@@ -449,14 +449,14 @@ dependencies = [
 
 [[package]]
 name = "d1-formats"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "d1-mpq",
 ]
 
 [[package]]
 name = "d1-game"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "d1-assets",
  "d1-audio",
@@ -476,18 +476,18 @@ dependencies = [
 
 [[package]]
 name = "d1-mpq"
-version = "0.2.1"
+version = "0.2.2"
 
 [[package]]
 name = "d1-mpq-tool"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "d1-mpq",
 ]
 
 [[package]]
 name = "d1-net"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "d1-assets",
  "d1-core",
@@ -498,7 +498,7 @@ dependencies = [
 
 [[package]]
 name = "d1-render"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "bytemuck",
  "d1-formats",
@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "d1-ui"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "d1-assets",
  "d1-core",

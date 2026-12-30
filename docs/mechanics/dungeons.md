@@ -392,6 +392,12 @@ numbers count from 0):
 | Nest | 65 | 62 (to town on 17: 79) |
 | Crypt | 157 | 125 (to town on 21: 183) |
 
+A click doesn't have to hit that pillar. The staircase's whole picture counts
+(its pillars are listed in `Theme::stairs_pillars` and `town::stairs_pillars`),
+in the Caves and the Nest also the two squares before the stairs down. The
+squares that town portals, red portals and quest entrances stick up over count
+for those: up and left of them by (1,0), (0,1), (1,1), (2,1), (1,2) and (2,2).
+
 In town, square **(25, 29)** leads down into the Cathedral; arriving back
 in town from level 1 puts the player on (25, 31). Levels 5, 9 and 13 also
 get a second staircase straight to town (pillars 558, 548 and 421) in games

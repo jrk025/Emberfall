@@ -99,6 +99,7 @@ impl Joining {
             place: None,
             travelling: false,
             listening: false,
+            ahead: false,
         };
         let start = Start {
             welcome,
@@ -201,6 +202,8 @@ pub struct Guest {
     travelling: bool,
     /// A quest monster is speaking, as far as the host knows.
     listening: bool,
+    /// The host has just sent the hero as they are after the next tick.
+    ahead: bool,
 }
 
 impl Guest {
@@ -237,6 +240,12 @@ impl Guest {
     /// on once [`Guest::enter`] has made that place.
     pub fn take_place(&mut self) -> Option<Place> {
         self.place.take()
+    }
+
+    /// The seed of the host's game: another one once the host has gone on in
+    /// a harder game.
+    pub fn seed(&self) -> u64 {
+        self.seed
     }
 
     /// Makes `place`, with the player's `hero` in it.
@@ -334,6 +343,7 @@ impl Guest {
             ToGuest::Belongings { belongings, change } => {
                 self.known = belongings.complete();
                 self.change = change;
+                self.ahead = true;
                 world.set_character(self.id, self.known.hero.clone());
                 held.clone_from(&self.known.held);
             }
@@ -347,6 +357,11 @@ impl Guest {
                 self.place = Some(*place);
                 self.travelling = true;
             }
+            ToGuest::NewGame(seed, place) => {
+                self.seed = seed;
+                self.place = Some(*place);
+                self.travelling = true;
+            }
             ToGuest::Talk(index, talk) => return Some(Happening::Talk(index, talk)),
             ToGuest::News(news) => return Some(Happening::News(news)),
             ToGuest::Happened(event) => {
@@ -354,6 +369,10 @@ impl Guest {
                 return Some(Happening::Event(event));
             }
             ToGuest::Tick { now, sounds } => {
+                if !std::mem::take(&mut self.ahead) {
+                    world.area.time_passes(&mut world.player.stats);
+                    world.area.time_passes(&mut self.known.hero);
+                }
                 world.follow(*now, |id| self.others.get(&id).cloned());
                 world.hear_from_afar(sounds);
             }

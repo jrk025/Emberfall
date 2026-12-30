@@ -817,6 +817,17 @@ impl Character {
         self.mana = (self.mana + more_mana).clamp(0, self.max_mana);
     }
 
+    /// The Chamber of Bone's tome teaches one more level of Guardian.
+    pub(crate) fn learn_from_bone_tome(&mut self) {
+        let level = &mut self.spell_levels[crate::spell::Spell::Guardian.index()];
+        *level = (*level + 1).min(MAX_SPELL_LEVEL);
+    }
+
+    /// The hero has won the game on `difficulty`.
+    pub fn has_beaten(&mut self, difficulty: crate::difficulty::Difficulty) {
+        self.beaten = self.beaten.max(Some(difficulty));
+    }
+
     /// Gets the hero ready for another game from the beginning: they keep what
     /// they are and have, but no longer know the dungeon.
     pub fn begin_again(&mut self) {
@@ -925,12 +936,15 @@ impl Character {
 
     /// Drinks `item` if it's a potion or elixir (see "Potions and elixirs"
     /// in `docs/mechanics/items.md`). Returns false, changing nothing, for
-    /// anything else and for an elixir whose stat is already at the
-    /// class's highest.
+    /// anything else, for an elixir whose stat is already at the class's
+    /// highest, and for a dead hero.
     pub fn drink(&mut self, item: &Item, rng: &mut Rng) -> bool {
         let Some(misc) = item.data().misc.filter(|m| m.is_potion()) else {
             return false;
         };
+        if self.is_dead() {
+            return false;
+        }
         let elixir = match misc {
             Misc::ElixirOfStrength => Some(Stat::Strength),
             Misc::ElixirOfMagic => Some(Stat::Magic),
@@ -1323,6 +1337,10 @@ mod tests {
         assert_eq!(w.stat(Stat::Vitality), vitality + 1);
         assert_eq!(w.max_life, max + 2 * POINT, "vitality raises life");
         assert!(!w.drink(&known("short_sword"), &mut rng), "not a potion");
+        assert_eq!(w.belt_slot_with(|m| m == Misc::Healing), Some(1));
+        // The dead don't drink: the potion stays.
+        assert!(w.take_damage(w.life));
+        assert!(!w.drink_from_belt(1, &mut rng) && w.is_dead());
         assert_eq!(w.belt_slot_with(|m| m == Misc::Healing), Some(1));
     }
 

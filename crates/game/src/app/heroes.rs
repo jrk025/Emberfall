@@ -34,7 +34,7 @@ impl Kept {
         // Whoever has played elsewhere since goes on here with what they got.
         let catch_up = |hero: &mut _, held: &mut Option<Item>| {
             if !as_left {
-                let (back, lost) = come_back(hero, &save.hero);
+                let (back, lost) = come_back(hero, held.as_ref(), &save.hero);
                 say_what_is_lost(&back.name, lost);
                 (*hero, *held) = (back, None);
             }

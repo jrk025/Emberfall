@@ -8,7 +8,6 @@ use d1_formats::MapTile;
 
 use super::{Area, Arrival, World, WorldEvent};
 use crate::automap::Automap;
-use crate::character::MAX_SPELL_LEVEL;
 use crate::dungeon::{Dungeon, Stairs};
 use crate::level::{GridPos, Level};
 use crate::missile::{Kind as MissileKind, Missile, Owner};
@@ -20,7 +19,6 @@ use crate::quest_level::{
     BONE_TOME, LAZARUS_CIRCLE, LAZARUS_CIRCLE_OPENS, LAZARUS_STAGE, QuestLevel, VILE_BOOKS,
 };
 use crate::rng::Rng;
-use crate::spell::Spell;
 use crate::unique_data::{unique_index, uniques as uniques_table};
 
 /// The Lazarus quest's step once Cain has the staff (the red portal on
@@ -337,7 +335,7 @@ impl World {
 
     /// The hero reads the Chamber of Bone's tome (object `index`): one more
     /// level of Guardian, the quest is done, and a guardian rises in front
-    /// of the book.
+    /// of the book. (Friends learn it too: see [`super::Realm::tick`].)
     pub(super) fn read_bone_tome(&mut self, index: usize) -> Option<WorldEvent> {
         let book = &mut self.objects[index];
         if book.used {
@@ -346,9 +344,7 @@ impl World {
         book.used = true;
         book.frame += 1;
         let (x, y) = book.square;
-        let hero = &mut self.player.stats;
-        let level = &mut hero.spell_levels[Spell::Guardian.index()];
-        *level = (*level + 1).min(MAX_SPELL_LEVEL);
+        self.player.stats.learn_from_bone_tome();
         self.quests.finish(QuestId::ChamberOfBone);
         let spot = (x - 2, y - 4);
         let mut guardian = Missile::new(MissileKind::Guardian, Owner::Player, spot, spot, 0);
@@ -379,6 +375,7 @@ mod tests {
     use crate::dungeon::fixed;
     use crate::monster::MonsterId;
     use crate::quest::betrayer;
+    use crate::spell::Spell;
     use d1_formats::{Dun, PillarFlags};
 
     /// A map of `w` × `h` tiles of floor, with these objects (DUN numbers)

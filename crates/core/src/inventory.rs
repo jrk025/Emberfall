@@ -445,6 +445,19 @@ impl Inventory {
         }
     }
 
+    /// Puts something away that was picked up: into an empty belt slot (if
+    /// `for_belt`: the hero can use it) or else into the grid.
+    pub fn stow(&mut self, item: Item, for_belt: bool) -> Result<(), Item> {
+        let item = match for_belt {
+            true => match self.auto_belt(item) {
+                Ok(()) => return Ok(()),
+                Err(item) => item,
+            },
+            false => item,
+        };
+        self.auto_place(item)
+    }
+
     /// Puts a hand-held item into the grid with its top left corner on
     /// `at`. A gold pile dropped on a gold pile adds to it. If it covers
     /// exactly one other item, that one comes back to the hand. `Ok` holds

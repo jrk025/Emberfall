@@ -188,7 +188,7 @@ impl World {
     }
 
     /// Monster `id` goes back a square, if it can.
-    fn knock_back(&mut self, id: MonsterId) {
+    pub(super) fn knock_back(&mut self, id: MonsterId) {
         let Some(m) = self.monsters.get_mut(id).filter(|m| m.is_alive()) else {
             return;
         };

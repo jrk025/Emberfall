@@ -2,7 +2,7 @@
 
 use d1_formats::{Dun, MegaTiles, PillarFlags};
 
-use crate::dungeon::{CRYPT_DEPTH, NEST_DEPTH};
+use crate::dungeon::{CRYPT_DEPTH, NEST_DEPTH, Stairs};
 use crate::level::{GridPos, Level, LevelChange};
 
 mod entrances;
@@ -87,6 +87,21 @@ pub const WAYS: [Way; 5] = [
         name: "Crypt",
     },
 ];
+
+/// The pillars (first and last of each run) that show the town's way
+/// `stairs` down: a click on any of
+/// them is meant for it.
+pub fn stairs_pillars(stairs: Stairs) -> &'static [(u16, u16)] {
+    match stairs {
+        Stairs::Down => &[(714, 715), (718, 720), (722, 726)],
+        Stairs::Town(5) => &[(1170, 1178), (1180, 1180), (1182, 1182), (1184, 1184)],
+        Stairs::Town(9) => &[(1198, 1219)],
+        Stairs::Town(13) => &[(1239, 1254)],
+        Stairs::Town(NEST_DEPTH) => &[(1306, 1309)],
+        Stairs::Town(CRYPT_DEPTH) => &[(1330, 1337)],
+        _ => &[],
+    }
+}
 
 /// The way that leads to dungeon level `depth`, if any does.
 pub fn way_to(depth: u8) -> Option<&'static Way> {

@@ -175,7 +175,9 @@ cells or exactly one other item, which is then picked up in exchange.
   then the other rows (columns right to left, bottom to top). Its picture
   shows a small (up to 1000), medium or large heap.
 * **Automatic placing** (picking up with the inventory closed): equip it if
-  the matching body slot is empty and the hero can use it; else into the
+  the matching body slot is empty and the hero can use it (the original does
+  so with weapons only, and so does our classic game; the Monk's hands stay
+  empty); else into the
   belt if it fits there; else into the inventory: one-cell-tall items
   bottom row first, then right to left; taller items from the right, top
   to bottom. If nothing fits, the item stays on the floor and the hero says
@@ -256,6 +258,7 @@ The hero's numbers are worked out again every time something changes:
   both.
 * **Elixirs** add 1 to strength, magic, dexterity or vitality for good (up
   to the class's highest).
+* After a deadly blow nothing can be drunk any more, and the potion stays.
 * Scrolls and books cast or teach spells (Phase 11).
 
 ## Town

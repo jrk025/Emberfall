@@ -365,6 +365,28 @@ fn walk_from_town_down_the_cathedral_and_back_up() {
     assert_eq!(world.player.square(), d1_core::world::TOWN_FROM_BELOW);
 }
 
+/// A click on any part of a staircase's picture is meant for the staircase.
+#[test]
+fn stairs_can_be_clicked_all_over_their_picture() {
+    let Some(mut assets) = open() else { return };
+    let mut areas: Vec<Area> = vec![Area::Town];
+    areas.extend((1..=15).map(Area::Dungeon));
+    for area in areas {
+        for seed in [1, 2, 3] {
+            let world = World::load(&mut assets, area, Arrival::Start, seed).unwrap();
+            for &(at, stairs) in &world.stairs {
+                let squares = (-8..=8).flat_map(|dy| (-8..=8).map(move |dx| (dx, dy)));
+                let meant: Vec<(i32, i32)> = squares
+                    .filter(|&(dx, dy)| world.way_at_click((at.0 + dx, at.1 + dy)) == Some(at))
+                    .collect();
+                assert!(meant.contains(&(0, 0)));
+                println!("{area:?} {stairs:?}: {meant:?}");
+                assert!(meant.len() >= 2, "{area:?} {stairs:?}: only {meant:?}");
+            }
+        }
+    }
+}
+
 /// Each theme's AMP file covers its TIL tiles, uses only shapes we know, and
 /// the map around the player is explored on arrival (walls included).
 #[test]
@@ -1256,6 +1278,48 @@ fn the_hardest_games_play_on_the_deepest_levels() {
             }
             for _ in 0..600 {
                 world.tick();
+            }
+        }
+    }
+}
+
+#[test]
+fn levels_5_9_and_13_have_a_way_to_town_and_the_mushroom_can_be_reached() {
+    let Some(mut assets) = open() else { return };
+    for depth in [5, 9, 13] {
+        for seed in 0..SEEDS {
+            let area = Area::Dungeon(depth);
+            let down = Arrival::Stairs(Stairs::Town(depth));
+            let world = World::load_with(&mut assets, area, down, seed, &Quests::every()).unwrap();
+            let level = &world.map.level;
+            let doors: HashSet<GridPos> = (world.objects.iter())
+                .filter(|o| matches!(o.what, What::Door(_)))
+                .map(|o| o.square)
+                .collect();
+            // Every square the hero can walk to, through the doors too.
+            let mut seen = HashSet::from([world.player.square()]);
+            let mut next = vec![world.player.square()];
+            while let Some((x, y)) = next.pop() {
+                for at in [(x + 1, y), (x, y + 1), (x - 1, y), (x, y - 1)] {
+                    let open = Ground(level).walkable(at) || doors.contains(&at);
+                    if open && seen.insert(at) {
+                        next.push(at);
+                    }
+                }
+            }
+            let near = |(x, y): GridPos| {
+                (-1..=1).any(|dx| (-1..=1).any(|dy| seen.contains(&(x + dx, y + dy))))
+            };
+            let up = (world.stairs.iter()).find(|s| s.1 == Stairs::Town(depth));
+            let (up, _) = up.unwrap_or_else(|| panic!("no way to town: {depth}, {seed}"));
+            assert!(seen.contains(up), "the way to town: {depth}, {seed}");
+            if depth == 9 {
+                let tome = d1_core::item_data::base("fungal_tome");
+                let tome = world.items.iter().find(|i| i.item.base == tome);
+                assert!(near(tome.expect("the tome").square), "the tome: {seed}");
+                let patch = What::Quest(QuestThing::Holder("black_mushroom"));
+                let patch = world.objects.iter().find(|o| o.what == patch);
+                assert!(near(patch.expect("the patch").square), "the patch: {seed}");
             }
         }
     }

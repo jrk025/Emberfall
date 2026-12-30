@@ -13,6 +13,7 @@ use d1_core::item::Quality;
 use d1_core::level::GridPos;
 use d1_core::loading::LoadingPicture;
 use d1_core::math::Vec2;
+use d1_core::shop::Shops;
 use d1_core::spell::{CastError, Source, Spell};
 use d1_core::talk::Townsperson;
 use d1_core::world::{Area, MAX_HEROES, Order, Realm, World, WorldEvent};
@@ -33,6 +34,8 @@ const ADDRESS: [f32; 2] = [12.0, 30.0];
 /// higher on the UI, for the letters.
 const OVER_HEAD: f32 = 80.0;
 const NAME_HEIGHT: f32 = 12.0;
+/// How far below their name the bar of their life begins.
+const LIFE_BELOW: f32 = 2.0;
 
 /// How the player plays with others.
 pub(super) enum Party {
@@ -383,6 +386,9 @@ impl App {
                 };
                 if let Some(place) = guest.take_place() {
                     self.pending_place = Some(place);
+                    if guest.seed() != self.seed {
+                        self.cut_movies();
+                    }
                 }
                 let mut events = Vec::new();
                 for happening in happenings {
@@ -433,7 +439,7 @@ impl App {
     /// Others don't wait while this player sees a loading screen or a movie:
     /// the world goes on behind it, without a sound.
     pub(super) fn play_on_meanwhile(&mut self, elapsed: Duration) {
-        if self.party.is_none() || self.menu.is_some() {
+        if self.party.is_none() {
             return;
         }
         for _ in 0..self.clock.advance(elapsed) {
@@ -470,7 +476,61 @@ impl App {
             return Ok(()); // the host has gone meanwhile
         };
         self.world = guest.enter(place, hero, &mut self.assets)?;
+        if guest.seed() != self.seed {
+            // The host has gone on in a harder game.
+            self.seed = guest.seed();
+            self.options.seed = self.seed;
+            self.shops = Shops::new();
+            self.game_menu = None;
+            self.menu = None;
+        }
         self.show_area(began)
+    }
+
+    /// The ending is over: the host is asked whether everybody goes on in a
+    /// harder game, and the others wait for that.
+    pub(super) fn after_the_ending(&mut self) {
+        let next = self.world.quests.difficulty.next();
+        if let (Some(party), Some(next)) = (&self.party, next)
+            && self.pending_place.is_none()
+        {
+            let hosts = matches!(party, Party::Host { .. });
+            self.keep_friend();
+            self.close_speech();
+            self.game_menu = None;
+            let mut menu = self.menus(Menu::new);
+            menu.offer_friends(next, hosts);
+            self.menu = Some(menu);
+        }
+        self.start_music();
+    }
+
+    /// Diablo is dead: everybody goes on in town, in a new and harder game.
+    pub(super) fn host_harder(&mut self) -> Result<(), String> {
+        let Some(difficulty) = self.world.quests.difficulty.next() else {
+            return Ok(());
+        };
+        let mut next = self.new_game_for(self.saved_friend(), difficulty)?;
+        next.save_file = self.save_file.clone();
+        next.world.play_with_several();
+        let Some((realm, _)) = self.realm() else {
+            return Ok(());
+        };
+        let heroes = realm.heroes().map(|(id, hero)| (id, hero.stats.clone()));
+        let heroes = heroes.collect();
+        let mut realm = Realm {
+            here: &mut next.world,
+            elsewhere: &mut next.visited,
+            seed: next.seed,
+        };
+        if let Some(Party::Host { host, .. }) = &mut self.party {
+            host.go_on(heroes, &mut realm, &mut next.assets)
+                .map_err(|e| e.to_string())?;
+        }
+        next.party = self.party.take();
+        next.chat = std::mem::take(&mut self.chat);
+        self.enter(next);
+        Ok(())
     }
 
     /// The dead hero begins again in town.
@@ -505,6 +565,7 @@ pub(super) fn draw_names(
     batch: &mut SpriteBatch,
     font: &Font,
     (world, alpha): (&World, f32),
+    show_life: bool,
     place: impl Fn(Vec2) -> (f32, f32),
 ) {
     for (id, hero) in world.heroes() {
@@ -520,6 +581,10 @@ pub(super) fn draw_names(
         let (x, y) = place(Vec2::new(feet.x, feet.y - OVER_HEAD));
         let at = [x.round(), (y - NAME_HEIGHT).round()];
         font.draw_centered(batch, name, at, TextColor::Gold);
+        if show_life && !hero.is_down() {
+            let below = (x.round(), y.round() + LIFE_BELOW);
+            crate::life_bars::draw_friend(batch, below, hero.life_left());
+        }
     }
 }
 
@@ -553,7 +618,7 @@ pub(super) mod tests {
     use d1_core::character::Class;
     use d1_core::dungeon::Stairs;
     use d1_core::world::Arrival;
-    use d1_ui::menu::{MenuKey, Screen};
+    use d1_ui::menu::{MenuEvent, MenuKey, Screen};
     use d1_ui::store::{Keeper, Store};
 
     use super::*;
@@ -831,6 +896,34 @@ pub(super) mod tests {
         host.revive_host().unwrap();
         assert!(!host.dead && host.world.area == Area::Town);
         assert_eq!(host.world.heroes().count(), 2);
+
+        // Diablo falls: both have won, and go on together in a harder game.
+        for app in [&mut host, &mut guest] {
+            app.win();
+            app.after_the_ending();
+        }
+        // The host is asked, the guest waits (and doesn't leave by Enter).
+        let press = |app: &mut App, key| app.menu.as_mut().unwrap().key(key);
+        assert_eq!(press(&mut guest, MenuKey::Enter), MenuEvent::Nothing);
+        assert_eq!(press(&mut guest, MenuKey::Escape), MenuEvent::LeaveFriends);
+        assert_eq!(press(&mut host, MenuKey::Enter), MenuEvent::AllGoOn);
+        for app in [&mut host, &mut guest] {
+            app.play_on_meanwhile(Duration::from_millis(100));
+            assert!(app.party.is_some() && app.menu.is_some());
+        }
+        let old = host.seed;
+        host.host_harder().unwrap();
+        assert!(host.seed != old && host.menu.is_none());
+        until("the guest is in the harder game", || {
+            both(&mut host, &mut guest);
+            guest.seed == host.seed && guest.world.heroes().count() == 2
+        });
+        assert!(guest.menu.is_none());
+        for app in [&host, &guest] {
+            assert_eq!(app.world.area, Area::Town);
+            assert_eq!(app.world.quests.difficulty, Difficulty::Nightmare);
+            assert_eq!(app.world.player.stats.beaten, Some(Difficulty::Normal));
+        }
 
         // The host goes, the guest is told.
         host.leave_game(host.menus(Menu::new));

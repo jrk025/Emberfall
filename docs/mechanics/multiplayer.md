@@ -24,7 +24,8 @@ Sources: DevilutionX 1.5.5 (`player.cpp`, `monster.cpp`, `multi.cpp`).
   and two squares further on for each next hero). Both ends open at once, for
   everybody. It closes when its owner goes back down through it, opens another
   one, or leaves the game; not when a friend uses it.
-* **Heal Other** heals another hero by as much as Healing would the caster.
+* **Heal Other** heals another hero by as much as Healing would the caster (a
+  Monk by half as much again).
   **Resurrect** lets a dead one stand up where they lie, with 10 points of life
   and no mana. Both turn the pointer into a target to click on somebody with.
   Monsters drop scrolls of Resurrect, and Pepin always has one.
@@ -63,7 +64,12 @@ Sources: DevilutionX 1.5.5 (`player.cpp`, `monster.cpp`, `multi.cpp`).
 * The automap shows the friends on the same level as blue arrows.
 * Enter opens the chat (see `ui.md`), Enter again sends the line, Esc doesn't.
   It has at most 80 letters, and accents are left out (the fonts have none).
-* When Diablo falls the game is won for everybody, wherever they are.
+* When Diablo falls the game is won for everybody, wherever they are. After the
+  ending everybody sees the same window as when playing alone (DIABLO IS DEAD):
+  the host picks GO ON or NOT NOW, the others wait (Esc leaves). GO ON throws
+  everybody into town again, in a new game one step harder, with all they have;
+  those who still watch the ending come along at once. NOT NOW ends the game. Heroes who are dead begin it barely alive. After
+  the hardest difficulty the game ends in the main menu.
 
 ## Playing it
 
@@ -160,6 +166,10 @@ host's changes they knew of; the host remembers the last 64 (`Known` in
 * Everything else belongs together. If the game has changed some of it in the
   meantime, what the guest did doesn't count and they are told how it is. It
   happens rarely, and nothing is ever lost or there twice.
+
+* The time played and what is left of Ogden's rest run on both computers by
+  themselves (`Area::time_passes`), so they never count as a change. (In 0.2.1
+  they did: a guest alone on a level could use nothing they had.)
 
 ## Several levels
 

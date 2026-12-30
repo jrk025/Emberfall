@@ -17,6 +17,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use d1_formats::Wav;
+use kira::effect::delay::{DelayBuilder, DelayHandle};
+use kira::effect::filter::FilterBuilder;
 use kira::effect::reverb::{ReverbBuilder, ReverbHandle};
 use kira::sound::PlaybackState;
 use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle, StaticSoundSettings};
@@ -54,10 +56,58 @@ pub struct Echo {
     pub softness: f32,
     /// How much of it is heard, from 0 to 1.
     pub strength: f32,
+    /// How loud a sound comes back from the walls, from 0 to 1.
+    pub answer: f32,
 }
 
-/// Voices get much less echo than effects, so they stay easy to understand.
-const VOICE_ECHO: f32 = 0.45;
+/// Voices get less echo than effects, so they stay easy to understand.
+const VOICE_ECHO: f32 = 0.6;
+
+/// How long a sound takes to come back from the walls.
+const ANSWER_AFTER: Duration = Duration::from_millis(170);
+/// How loud it comes back once more, compared to the time before.
+const ANSWER_AGAIN: Decibels = Decibels(-7.0);
+/// Walls keep the tones above this for themselves (Hz).
+const ANSWER_TONES: f64 = 2800.0;
+
+/// The room around a track: the walls answer first, so that short sounds
+/// are heard to echo too, then the sound dies away.
+struct Room {
+    answer: DelayHandle,
+    rest: ReverbHandle,
+}
+
+/// The effects of a [`Room`], silent at first.
+fn room_effects() -> (DelayBuilder, ReverbBuilder) {
+    let answer = DelayBuilder::new()
+        .delay_time(ANSWER_AFTER)
+        .feedback(ANSWER_AGAIN)
+        .with_feedback_effect(FilterBuilder::new().cutoff(ANSWER_TONES))
+        .mix(Mix(0.0));
+    (answer, ReverbBuilder::new().mix(Mix(0.0)))
+}
+
+impl Room {
+    fn around(track: &mut TrackBuilder) -> Room {
+        let (answer, rest) = room_effects();
+        Room {
+            answer: track.add_effect(answer),
+            rest: track.add_effect(rest),
+        }
+    }
+
+    /// Sounds like `echo` from now on, but only `part` of it is heard.
+    fn set(&mut self, echo: Option<Echo>, part: f32) {
+        if let Some(echo) = echo {
+            let (size, softness) = (f64::from(echo.size), f64::from(echo.softness));
+            self.rest.set_feedback(size, Tween::default());
+            self.rest.set_damping(softness, Tween::default());
+        }
+        let (rest, answer) = echo.map_or((0.0, 0.0), |e| (e.strength, e.answer));
+        self.rest.set_mix(Mix(rest * part), Tween::default());
+        self.answer.set_mix(Mix(answer * part), Tween::default());
+    }
+}
 
 /// The game's sound output.
 pub struct Audio {
@@ -66,8 +116,8 @@ pub struct Audio {
     music_track: TrackHandle,
     effects_track: TrackHandle,
     voice_track: TrackHandle,
-    effects_echo: ReverbHandle,
-    voice_echo: ReverbHandle,
+    effects_room: Room,
+    voice_room: Room,
     /// What the two are set to.
     echo: Option<Echo>,
     /// The voice playing (or last played).
@@ -96,8 +146,7 @@ impl Audio {
         };
         let builder = || TrackBuilder::new().sound_capacity(256);
         let mut with_echo = [builder(), builder()];
-        let dry = ReverbBuilder::new().mix(Mix(0.0));
-        let [effects_echo, voice_echo] = with_echo.each_mut().map(|b| b.add_effect(dry));
+        let [effects_room, voice_room] = with_echo.each_mut().map(Room::around);
         let [effects, voices] = with_echo;
         let mut track = |builder| manager.add_sub_track(builder);
         let tracks = (track(builder()), track(effects), track(voices));
@@ -113,8 +162,8 @@ impl Audio {
             music_track,
             effects_track,
             voice_track,
-            effects_echo,
-            voice_echo,
+            effects_room,
+            voice_room,
             echo: None,
             voice: None,
             music: None,
@@ -130,16 +179,9 @@ impl Audio {
             return;
         }
         self.echo = echo;
-        for handle in [&mut self.effects_echo, &mut self.voice_echo] {
-            if let Some(echo) = echo {
-                handle.set_feedback(f64::from(echo.size), Tween::default());
-                handle.set_damping(f64::from(echo.softness), Tween::default());
-            }
-        }
-        let strength = echo.map_or(0.0, |e| e.strength);
-        self.effects_echo.set_mix(Mix(strength), Tween::default());
+        self.effects_room.set(echo, 1.0);
         if echo.is_none() {
-            self.voice_echo.set_mix(Mix(0.0), Tween::default());
+            self.voice_room.set(None, 0.0);
         }
     }
 
@@ -213,9 +255,7 @@ impl Audio {
     /// the room, so the voice gets the echo (a narrator does not).
     pub fn play_voice(&mut self, wav: &Wav, here: bool) {
         self.stop_voice();
-        let strength = self.echo.filter(|_| here).map_or(0.0, |e| e.strength);
-        let mix = Mix(strength * VOICE_ECHO);
-        self.voice_echo.set_mix(mix, Tween::default());
+        self.voice_room.set(self.echo.filter(|_| here), VOICE_ECHO);
         match self.voice_track.play(sound_data(wav)) {
             Ok(handle) => self.voice = Some(handle),
             Err(e) => log::warn!("can't play a voice: {e}"),
@@ -371,44 +411,54 @@ mod tests {
         assert!(recent.0.is_empty(), "forgot the finished sound");
     }
 
-    /// How loud the echo of a short click is after `seconds`, compared to the
-    /// click.
-    fn echo_after(echo: Echo, seconds: f32) -> f32 {
+    /// `sound` (at 44100 Hz) as it is heard in `echo`.
+    fn in_room(echo: Echo, sound: &mut [Frame]) {
         use kira::effect::EffectBuilder;
         use kira::info::MockInfoBuilder;
-        let builder = ReverbBuilder::new()
+        let (answer, rest) = room_effects();
+        let rest = rest
             .feedback(f64::from(echo.size))
             .damping(f64::from(echo.softness))
             .mix(Mix(echo.strength));
-        let (mut effect, _handle) = builder.build();
-        let (rate, info) = (44_100_u32, MockInfoBuilder::new().build());
-        effect.init(rate, 128);
-        let mut sound = vec![Frame::ZERO; rate as usize * 2];
-        sound[..441].fill(Frame::from_mono(1.0));
-        for part in sound.chunks_mut(128) {
-            effect.on_start_processing();
-            effect.process(part, 1.0 / f64::from(rate), &info);
+        let (answer, _handle) = answer.mix(Mix(echo.answer)).build();
+        let (rest, _handle) = rest.build();
+        let info = MockInfoBuilder::new().build();
+        for mut effect in [answer, rest] {
+            effect.init(44_100, 128);
+            for part in sound.chunks_mut(128) {
+                effect.on_start_processing();
+                effect.process(part, 1.0 / 44_100.0, &info);
+            }
         }
+    }
+
+    /// How loud a short click still is after `seconds` in `echo`, compared to
+    /// the click.
+    fn echo_after(echo: Echo, seconds: f32) -> f32 {
+        let mut sound = vec![Frame::ZERO; 88_200];
+        sound[..441].fill(Frame::from_mono(1.0));
+        in_room(echo, &mut sound);
         let loudness = |from: usize| {
             let part = &sound[from..from + 4410];
             (part.iter().map(|f| f.left * f.left).sum::<f32>() / 441.0).sqrt()
         };
-        loudness((seconds * rate as f32) as usize) / loudness(0)
+        loudness((seconds * 44_100.0) as usize) / loudness(0)
     }
 
     #[test]
-    fn an_echo_is_soft_and_dies_away() {
+    fn a_short_sound_echoes_and_dies_away() {
         let church = Echo {
             size: 0.86,
             softness: 0.25,
-            strength: 0.22,
+            strength: 0.35,
+            answer: 0.25,
         };
-        let (soon, late) = (echo_after(church, 0.15), echo_after(church, 1.0));
-        println!("echo: {soon} {late}");
-        assert!(soon > 0.005 && soon < 0.4, "{soon}");
+        let (soon, late) = (echo_after(church, 0.15), echo_after(church, 1.2));
+        assert!(soon > 0.08 && soon < 0.4, "{soon}");
         assert!(late < soon / 5.0, "{late}");
         let outside = Echo {
             strength: 0.0,
+            answer: 0.0,
             ..church
         };
         assert_eq!(echo_after(outside, 0.15), 0.0);

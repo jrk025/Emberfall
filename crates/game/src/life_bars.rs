@@ -1,6 +1,7 @@
 //! Monster life bars: a big one at the top for the monster being fought or
 //! pointed at, and small ones over hurt monsters in sight. Not in the
-//! original. Purely visual: the game logic never reads it.
+//! original. The other heroes of a multiplayer game have small ones, too.
+//! Purely visual: the game logic never reads it.
 
 use d1_core::math::Vec2;
 use d1_core::monster::{Monster, MonsterId};
@@ -104,6 +105,18 @@ struct Focus {
     unique: bool,
     /// Seconds the bar still stays.
     stays: f32,
+}
+
+/// Draws the life of another hero, `percent` of it, in a small bar around
+/// `x` whose inside begins at `top`.
+pub fn draw_friend(batch: &mut SpriteBatch, (x, top): (f32, f32), percent: u8) {
+    let (width, height) = SMALL;
+    let left = x - width / 2.0;
+    let life = (width * f32::from(percent.min(100)) / 100.0).ceil();
+    batch.rect([left - 1.0, top - 1.0], [width + 2.0, height + 2.0], BLACK);
+    batch.rect([left, top], [width, height], EMPTY);
+    batch.rect([left, top], [life, height], shade(LIFE, 1.15));
+    batch.rect([left, top], [life, 1.0], shade(LIFE, 1.6));
 }
 
 /// The life bars of all monsters.

@@ -108,7 +108,7 @@ monster's damage range unless said otherwise.
 | Succubi | Blood Star (speed 16). |
 | Magma demons | Magma ball (speed 16, explodes). |
 | Storm demons (lightning) | Thin lightning: like Lightning, each square lasts 10 ticks, double damage. |
-| Acid beasts | Acid ball (speed 16), leaving an acid puddle that burns for 40 × (i + 1) + rnd(15) ticks. |
+| Acid beasts | Acid ball (speed 16), leaving an acid puddle that burns for 40 × (i + 1) + rnd(15) ticks, one point of life each time it hits. |
 | Counselors and their kin | By intelligence 0–3: Firebolt, Charged Bolt, Lightning, Fireball (speed 26 for monsters' bolts). Next to the hero: Flash around themselves. |
 | Incinerators (Hell bats) | Firebolt. |
 

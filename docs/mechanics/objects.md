@@ -145,6 +145,9 @@ not the data files).
 
 ## Traps and Trap Disarm
 
+A Rogue sees traps: with the mouse over an object that has one, its name is
+red and begins with "Trapped".
+
 A trapped chest fires its missile when opened. The Rogue's skill Trap
 Disarm, cast on a trapped object, succeeds when rnd(100) ≤ 2 × Dexterity −
 5 × dungeon level; then the trap is gone. Either way the Rogue then opens
@@ -154,4 +157,5 @@ object itself and the Rogue walks up to it.
 
 A trap's arrow hits the hero with chance 100 − armor ÷ 2 − 2 per square
 flown (at least the level's minimum); its Firebolt, lightning and Nova
-use the usual 40% spell chance.
+use the usual 40% spell chance. The arrow takes the dungeon level to twice the
+level in points of life (until 0.2.1 it was 64 times that by mistake).

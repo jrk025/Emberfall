@@ -35,8 +35,13 @@ Until items exist (Phase 10), these two starting items are built in.
 
 * Clicking a monster walks up to it and attacks; Shift+click attacks in
   place toward the mouse. The Warrior's sword-and-shield attack has 16
-  frames, one tick each; the hit lands on frame 9. The animation then plays
-  out (0.8 seconds per swing), and the next swing can follow at once.
+  frames, one tick each; the hit lands on frame 9. After that the
+  next swing may begin at once, so somebody who keeps hitting does it every 9
+  ticks; else the animation plays out (0.8 seconds). It is the same for bows
+  (Rogue: every 7 ticks) and, after the frame a spell goes off on, for spells.
+  Walking and everything else waits for the end.
+* Shift+click with a monster under the mouse goes at the monster's own square
+  (it stands taller than that), else at the floor pointed at.
 * Chance to hit = the character's chance to hit − the monster's armor,
   limited to 5–95.
 * Damage = random between the weapon's lowest and highest + character
@@ -92,7 +97,8 @@ marked H are Hellfire's.
 * **Fire or lightning arrows** burst where they stop, with one roll.
 * **Stealing life or mana**: so many percent of the damage done; some weapons
   steal anything up to an eighth of it instead.
-* **Knockback**: the monster goes back one square if it is free.
+* **Knockback**: the monster goes back one square if it is free. Arrows do
+  it, too.
 * **Fast attacks** leave out frames of the swing, **fast recovery** those of being
   hurt, **fast block** those of blocking.
 * **Thorns**: who hits the hero takes 1 to 3 points. **Half trap damage** does what

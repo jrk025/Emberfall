@@ -47,7 +47,16 @@ impl Vitals {
     }
 }
 
-/// `hero` apart from what changes in a fight. Two who are the same here look
+/// `hero` with the clocks of `other`. They run on both computers by
+/// themselves, so it is no change when they differ.
+pub(crate) fn at_the_time_of(hero: &Character, other: &Character) -> Character {
+    let mut hero = hero.clone();
+    hero.record.played_ticks = other.record.played_ticks;
+    hero.rested_ticks = other.rested_ticks;
+    hero
+}
+
+/// `hero` apart from what changes in a fight or with time. Two who are the same here look
 /// the same to others.
 pub(crate) fn calm(hero: &Character) -> Character {
     let mut hero = hero.clone();
@@ -58,6 +67,10 @@ pub(crate) fn calm(hero: &Character) -> Character {
     };
     none.give(&mut hero);
     hero.kills = Kills::default();
+    hero.record.slain = 0;
+    hero.record.bosses_slain = 0;
+    hero.record.played_ticks = 0;
+    hero.rested_ticks = 0;
     hero
 }
 
@@ -149,6 +162,13 @@ fn both(now: &Belongings, base: &Belongings, theirs: Belongings) -> Option<Belon
     hero.mana = (here.mana + hero.mana - before.mana).clamp(0, hero.max_mana.max(0));
     hero.exp = here.exp;
     hero.kills = here.kills.clone();
+    hero.record.slain = here.record.slain;
+    hero.record.bosses_slain = here.record.bosses_slain;
+    hero.record.played_ticks = here.record.played_ticks;
+    if hero.rest_again_at == before.rest_again_at {
+        // (Else they have just slept at Ogden's.)
+        hero.rested_ticks = here.rested_ticks;
+    }
     Some(result)
 }
 

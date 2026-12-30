@@ -52,6 +52,8 @@ pub(super) enum Job {
     Follow(Box<Place>),
     /// The host's dead hero begins again in town.
     Revive,
+    /// Diablo is dead: the host goes on with everybody in a harder game.
+    Harder,
 }
 
 /// The times of a loading screen: it appears, the work is done, the bar
@@ -163,6 +165,7 @@ impl App {
             }
             Job::Follow(place) => self.follow_to(*place),
             Job::Revive => self.revive_host(),
+            Job::Harder => self.host_harder(),
             Job::Saved(file) => return self.play_saved(file, App::load_hero_file),
             Job::StartOver(file, difficulty) => {
                 return self.play_saved(file, |app, file| app.start_over(file, difficulty));

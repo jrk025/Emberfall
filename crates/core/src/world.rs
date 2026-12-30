@@ -6,7 +6,7 @@ use d1_formats::MapTile;
 
 use crate::arena::Arena;
 use crate::automap::Automap;
-use crate::character::POINT;
+use crate::character::{Character, Class, POINT};
 use crate::combat;
 use crate::difficulty::Difficulty;
 use crate::direction::Direction;
@@ -16,7 +16,7 @@ use crate::inventory::BodySlot;
 use crate::item::{
     DropChoice, Item, Making, Quality, droppable, monster_drop, rnd, unique_monster_drop,
 };
-use crate::item_data;
+use crate::item_data::{self, ItemClass};
 use crate::level::{GRID_SIZE, GridPos, Level, LevelChange, pillar_at};
 use crate::light::{self, LightMap, Vision};
 use crate::missile::{ARROW_SPEED, Kind as MissileKind, Missile, Owner};
@@ -99,6 +99,21 @@ pub enum Area {
 }
 
 impl Area {
+    /// A tick goes by for `hero` here: what only counts the time.
+    pub fn time_passes(self, hero: &mut Character) {
+        if !hero.is_dead() {
+            hero.record.played_ticks += 1;
+        }
+        if self != Area::Town {
+            // Ogden's boost runs down in the dungeon; Wirt has new boxes.
+            hero.rested_ticks = hero.rested_ticks.saturating_sub(1);
+            hero.boxes_this_visit = 0;
+            if let Area::Dungeon(depth) = self {
+                hero.record.deepest = hero.record.deepest.max(depth);
+            }
+        }
+    }
+
     /// Where taking `stairs` from here leads, if anywhere. A quest level's
     /// way up leads back to the level its entrance is on.
     pub fn through(self, stairs: Stairs) -> Option<Area> {
@@ -494,6 +509,8 @@ pub struct World {
     /// The monsters stand still, frozen as they are (while a text box is
     /// open in a game alone). Not saved.
     pub monsters_wait: bool,
+    /// A classic game is played: without what is ours. Not saved.
+    pub classic: bool,
     /// Heroes walk twice as fast in town (FAST TOWN WALK). Not saved.
     pub fast_town: bool,
     /// The quest monster line being spoken until the game reports it over
@@ -585,6 +602,7 @@ impl World {
             monster_line: None,
             greeting: None,
             monsters_wait: false,
+            classic: false,
             fast_town: false,
             speaking: None,
             attack_target: None,
@@ -776,9 +794,6 @@ impl World {
         self.rng = dice;
         match spot {
             Some(square) => {
-                if let Some(sounds) = crate::sound::item_sounds(&item) {
-                    self.hear(&sounds.drop, Some(square));
-                }
                 self.items.push(FloorItem {
                     item,
                     square,
@@ -834,8 +849,24 @@ impl World {
         }
         let base = item.base;
         let sounds = crate::sound::item_sounds(&item);
-        match hero.inventory.auto_place(item) {
+        let usable = hero.can_use(&item);
+        // Weapons go into empty hands (but the Monk may like them empty). In
+        // our game the rest is put on, too.
+        let wanted = match item.data().class {
+            ItemClass::Weapon => hero.class.class != Class::Monk,
+            _ => !self.classic,
+        };
+        let not_worn = match usable && wanted {
+            true => hero.inventory.auto_equip(item).err(),
+            false => Some(item),
+        };
+        let put_away = match not_worn {
+            Some(item) => hero.inventory.stow(item, usable),
+            None => Ok(()),
+        };
+        match put_away {
             Ok(()) => {
+                hero.update_gear();
                 if let Some(sounds) = sounds {
                     self.hear(&sounds.inventory, None);
                 }
@@ -908,9 +939,10 @@ impl World {
         self.look_around();
     }
 
-    /// Takes the stash chest and the grave keeper out of town: a classic game
-    /// has neither. (A saved town gets them back when it is read.)
+    /// This is part of a classic game: town has no stash chest and no grave
+    /// keeper. (A saved town gets them back when it is read.)
     pub fn make_classic(&mut self) {
+        self.classic = true;
         if self.area != Area::Town {
             return;
         }
@@ -1093,6 +1125,7 @@ impl World {
         self.open_gate();
         self.open_hideout();
         self.enter_quest_level();
+        self.place_elixir();
         // What the hero sees may have changed.
         self.seen_from = None;
         self.look_around();
@@ -1306,18 +1339,6 @@ impl World {
     /// to the others is kept for [`World::take_party_events`].
     pub fn tick(&mut self) -> Option<WorldEvent> {
         self.ticks += 1;
-        let hero = &mut self.player.stats;
-        if !hero.is_dead() {
-            hero.record.played_ticks += 1;
-        }
-        if self.area != Area::Town {
-            // Ogden's boost runs down in the dungeon; Wirt has new boxes.
-            hero.rested_ticks = hero.rested_ticks.saturating_sub(1);
-            hero.boxes_this_visit = 0;
-            if let Area::Dungeon(depth) = self.area {
-                hero.record.deepest = hero.record.deepest.max(depth);
-            }
-        }
         for t in &mut self.towners {
             t.tick();
         }
@@ -1341,8 +1362,16 @@ impl World {
         let event = self.hero_finishes(acted);
         let mut others_acted = others_acted.into_iter();
         self.others_act(|world| world.hero_finishes(others_acted.next()?));
+        let mut falling = Vec::new();
         for floor_item in &mut self.items {
+            if floor_item.ticks == crate::sound::drop_sound_tick(&floor_item.item) {
+                let sounds = crate::sound::item_sounds(&floor_item.item);
+                falling.extend(sounds.map(|s| (&s.drop, floor_item.square)));
+            }
             floor_item.ticks = floor_item.ticks.saturating_add(1);
+        }
+        for (sound, square) in falling {
+            self.hear(sound, Some(square));
         }
         event.or(wave)
     }
@@ -1351,6 +1380,7 @@ impl World {
     /// strike, shoot or cast. Returns what their body did, and what came of
     /// it.
     fn hero_acts(&mut self) -> (Option<PlayerEvent>, Option<WorldEvent>) {
+        self.area.time_passes(&mut self.player.stats);
         self.chase();
         self.gear_weighs();
         let fast = self.fast_town && self.area == Area::Town;
@@ -2069,6 +2099,23 @@ mod tests {
     }
 
     #[test]
+    fn a_falling_item_is_heard_from_the_top_of_its_fall() {
+        let mut world = open_town(vec![]);
+        let gold = Item::gold(50);
+        world.drop_item(gold, (20, 20)).unwrap();
+        world.sounds.clear();
+        let mut heard = Vec::new();
+        for tick in 0..30 {
+            world.tick();
+            let falls = |s: &crate::sound::Heard| s.file.contains("gold");
+            if world.sounds.drain(..).any(|s| falls(&s)) {
+                heard.push(tick);
+            }
+        }
+        assert_eq!(heard, [4], "once, half way through 10 frames");
+    }
+
+    #[test]
     fn items_drop_on_free_squares_and_get_picked_up() {
         let mut world = open_town(vec![]);
         let gold = |n| Item::gold(n);
@@ -2096,13 +2143,11 @@ mod tests {
 
         // A full inventory leaves things on the ground.
         let inv = &mut world.player.stats.inventory;
-        while inv
-            .auto_place(Item::known(
-                crate::item_data::base("potion_of_healing"),
-                &mut Rng::new(1),
-            ))
-            .is_ok()
-        {}
+        let healing = Item::known(
+            crate::item_data::base("potion_of_healing"),
+            &mut Rng::new(1),
+        );
+        while inv.stow(healing.clone(), true).is_ok() {}
         let potion = Item::known(crate::item_data::base("potion_of_mana"), &mut Rng::new(1));
         let at = world.drop_item(potion, (12, 12)).unwrap();
         let index = world.item_on(at).unwrap();
@@ -2348,6 +2393,49 @@ mod tests {
     }
 
     #[test]
+    fn an_acid_puddle_burns_slowly_and_the_shield_takes_it() {
+        let (mut world, beast) = sorcerer_with("acid_beast", (40, 40));
+        let at = world.player.square();
+        let mut spit = Missile::new(MissileKind::Acid, Owner::Monster(beast), at, at, 16);
+        spit.damage = (10 * POINT, 20 * POINT);
+        let mut spawned = Vec::new();
+        world.burst(&spit, &mut spawned);
+        let puddle = spawned.iter().find(|m| m.kind == MissileKind::AcidPuddle);
+        let puddle = *puddle.expect("it leaves a puddle");
+        world.player.stats.mana_shield = true;
+        let (life, mana) = (world.player.stats.life, world.player.stats.mana);
+        while !world.missile_hits_player(&puddle) {}
+        assert_eq!(world.player.stats.life, life);
+        assert_eq!(world.player.stats.mana, mana - POINT);
+        // Without the shield it is life, a point at a time.
+        world.player.stats.mana_shield = false;
+        while !world.missile_hits_player(&puddle) {}
+        assert_eq!(world.player.stats.life, life - POINT);
+    }
+
+    #[test]
+    fn a_traps_arrow_does_the_level_to_twice_the_level() {
+        use crate::object::TrapShot;
+        let (mut world, _) = sorcerer_with("zombie", (40, 40));
+        let at = world.player.square();
+        world.player.stats.max_life = 1000 * POINT;
+        for shot in [TrapShot::Arrow, TrapShot::FireArrow] {
+            world.missiles.clear();
+            world.trap_fires(shot, (at.0 - 5, at.1), at);
+            let arrow = world.missiles[0];
+            for _ in 0..50 {
+                world.player.stats.life = 1000 * POINT;
+                while !world.missile_hits_player(&arrow) {}
+                let lost = 1000 * POINT - world.player.stats.life;
+                assert!(
+                    (arrow.level * POINT..=2 * arrow.level * POINT).contains(&lost),
+                    "{shot:?}: {lost}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_succubus_throws_blood_stars() {
         let (mut world, _) = sorcerer_with("succubus", (10, 16));
         world.player.stats.life = 10_000 * POINT;
@@ -2380,6 +2468,58 @@ mod tests {
         }
         assert!(flew, "no arrow");
         assert_eq!(world.player.square(), (10, 10), "didn't walk up");
+    }
+
+    #[test]
+    fn a_bow_with_knockback_pushes_monsters_away() {
+        let (mut world, id) = sorcerer_with("zombie", (16, 10));
+        world.player.stats = crate::character::Character::starting(Class::Rogue);
+        world.player.stats.gear.bonuses.knockback = true;
+        let m = world.monsters.get_mut(id).unwrap();
+        (m.life, m.max_life) = (1000 * POINT, 1000 * POINT);
+        let mut pushed = false;
+        for _ in 0..200 {
+            world.attack(id);
+            let before = world.monsters.get(id).unwrap().square;
+            world.tick();
+            let after = world.monsters.get(id).unwrap().square;
+            pushed |= after.0 > before.0;
+        }
+        assert!(pushed);
+    }
+
+    #[test]
+    fn what_is_picked_up_is_worn_or_goes_into_the_belt() {
+        use crate::inventory::Inventory;
+        let find = |world: &mut World, name: &str| {
+            let item = Item::known(crate::item_data::base(name), &mut Rng::new(1));
+            let at = world.drop_item(item, world.player.square()).unwrap();
+            assert_eq!(world.take_item_at(at), Some(WorldEvent::PickedUp));
+        };
+        for classic in [false, true] {
+            let mut world = open_town(vec![]);
+            world.classic = classic;
+            world.player.stats.inventory = Inventory::default();
+            world.player.stats.update_gear();
+            let bare = world.player.stats.gear;
+            for name in ["short_sword", "buckler", "cap", "potion_of_healing"] {
+                find(&mut world, name);
+            }
+            let hero = &world.player.stats;
+            let worn = |slot| hero.inventory.body(slot).is_some();
+            assert!(worn(BodySlot::LeftHand));
+            assert_ne!(hero.gear.weapon_look, bare.weapon_look, "it counts at once");
+            assert_eq!(worn(BodySlot::RightHand), !classic);
+            assert_eq!(worn(BodySlot::Head), !classic);
+            assert!(hero.inventory.belt(0).is_some());
+            // What is worn stays on; what can't be used is only carried.
+            let sword = hero.inventory.body(BodySlot::LeftHand).cloned();
+            find(&mut world, "short_sword");
+            find(&mut world, "full_plate_mail");
+            let hero = &world.player.stats;
+            assert_eq!(hero.inventory.body(BodySlot::LeftHand).cloned(), sword);
+            assert!(hero.inventory.body(BodySlot::Chest).is_none());
+        }
     }
 
     #[test]

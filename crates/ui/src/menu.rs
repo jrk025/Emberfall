@@ -304,6 +304,10 @@ pub enum MenuEvent {
     Join(HeroChoice, String),
     /// The player doesn't want to wait any longer.
     GiveUp,
+    /// After Diablo, with others: the host goes on with everybody.
+    AllGoOn,
+    /// After Diablo, with others: the player leaves the game.
+    LeaveFriends,
     /// Open the options over the menu.
     Options,
     /// Play the intro.
@@ -348,6 +352,9 @@ pub struct Menu {
     pointed: Option<usize>,
     /// After Diablo: the hero's file and the difficulty they may go on to.
     go_on: Option<(String, Difficulty)>,
+    /// The same with others in the game. True: this player hosts and decides;
+    /// false: they wait for the host.
+    with_friends: Option<bool>,
     /// The twists of the new game, and the marked line of the rules.
     rules: Rules,
     rule_line: usize,
@@ -397,6 +404,7 @@ impl Menu {
             hardcore: false,
             pointed: None,
             go_on: None,
+            with_friends: None,
             rules: Rules::default(),
             rule_line: RULE_LINES,
             name: String::new(),
@@ -882,8 +890,7 @@ impl Menu {
                 }
                 None => MenuEvent::Nothing,
             },
-            _ if OK.contains(at) => self.choose(),
-            _ if CANCEL.contains(at) => self.back(),
+            Screen::GoOn if self.with_friends == Some(false) => MenuEvent::Nothing,
             Screen::GoOn => match line_at(GO_ON_LINE, 2, at) {
                 Some(line) if line == self.answer => self.choose(),
                 Some(line) => {
@@ -892,6 +899,8 @@ impl Menu {
                 }
                 None => MenuEvent::Nothing,
             },
+            _ if OK.contains(at) => self.choose(),
+            _ if CANCEL.contains(at) => self.back(),
             Screen::Saved | Screen::Together | Screen::Mode => match line_at(CLASS_LINE, 2, at) {
                 Some(line) if line == self.answer => self.choose(),
                 Some(line) => {
@@ -1049,6 +1058,13 @@ impl Menu {
                 self.hardcore = self.answer == 1;
                 self.ask_how_hard();
             }
+            Screen::GoOn if self.with_friends == Some(false) => return MenuEvent::Nothing,
+            Screen::GoOn if self.with_friends.is_some() => {
+                return match self.answer {
+                    0 => MenuEvent::AllGoOn,
+                    _ => MenuEvent::LeaveFriends,
+                };
+            }
             Screen::GoOn => match self.go_on.take() {
                 Some((file, next)) if self.answer == 0 => return MenuEvent::StartOver(file, next),
                 _ => self.open(Screen::Main),
@@ -1094,6 +1110,15 @@ impl Menu {
         }
         self.together = false;
         self.go_on = Some((file, next));
+        self.answer = 0;
+        self.open(Screen::GoOn);
+    }
+
+    /// Diablo is dead in a game with others: the player who `hosts` it is
+    /// asked whether everybody goes on in a game on `next`; the others wait.
+    pub fn offer_friends(&mut self, next: Difficulty, hosts: bool) {
+        self.go_on = Some((String::new(), next));
+        self.with_friends = Some(hosts);
         self.answer = 0;
         self.open(Screen::GoOn);
     }
@@ -1174,6 +1199,7 @@ impl Menu {
             }
             Screen::Name => self.open(Screen::Class),
             Screen::Rules => self.open(Screen::Difficulty),
+            Screen::GoOn if self.with_friends.is_some() => return MenuEvent::LeaveFriends,
             Screen::GoOn => {
                 self.go_on = None;
                 self.open(Screen::Main);
@@ -1832,15 +1858,29 @@ impl MenuArt {
             .as_ref()
             .map_or(Difficulty::Nightmare, |(_, next)| *next);
         let beaten = Difficulty::ALL[(next as usize).saturating_sub(1)];
+        let waits = menu.with_friends == Some(false);
+        let name = next.name().to_uppercase();
         let lines = [
             format!("YOU HAVE BEATEN {}.", beaten.name().to_uppercase()),
-            format!("GO ON TO {} WITH ALL YOU HAVE?", next.name().to_uppercase()),
+            match menu.with_friends {
+                None => format!("GO ON TO {name} WITH ALL YOU HAVE?"),
+                Some(true) => format!("GO ON TO {name} TOGETHER?"),
+                Some(false) => format!("{name} IS NEXT."),
+            },
         ];
         for (i, text) in lines.iter().enumerate() {
             self.stats
                 .draw_centered(batch, text, [middle, y + 70.0 + i as f32 * 24.0]);
         }
-        for (i, text) in ["GO ON", "NOT NOW"].into_iter().enumerate() {
+        if waits {
+            let line = line_rect(GO_ON_LINE, 0);
+            self.button
+                .draw_centered(batch, "WAITING FOR THE HOST", [middle, line.1]);
+            self.stats
+                .draw_centered(batch, "ESC LEAVES THE GAME", [middle, line.1 + 44.0]);
+        }
+        let answers: &[&str] = if waits { &[] } else { &["GO ON", "NOT NOW"] };
+        for (i, &text) in answers.iter().enumerate() {
             let line = line_rect(GO_ON_LINE, i);
             if i == menu.answer {
                 self.draw_markers(batch, line, turn);

@@ -7,14 +7,14 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::time::{Duration, Instant};
 
 use d1_assets::Assets;
-use d1_core::character::Character;
+use d1_core::character::{Character, POINT};
 use d1_core::item::Item;
 use d1_core::path::step;
 use d1_core::quest::Quests;
 use d1_core::sound::Heard;
 use d1_core::world::{Area, Arrival, HeroId, MAX_HEROES, Realm, Scene, World, WorldEvent};
 
-use crate::belongings::{Belongings, Known, Vitals, calm};
+use crate::belongings::{Belongings, Known, Vitals, at_the_time_of, calm};
 use crate::link::{Link, Lost, pack};
 use crate::messages::{GAME, News, Place, Refusal, ToGuest, ToHost, VERSION, Welcome, saying};
 
@@ -94,6 +94,37 @@ impl Host {
         let text = saying(text);
         self.said
             .extend(text.map(|text| News::Said(name.to_string(), text)));
+    }
+
+    /// Everybody goes on together in another game: `realm` is new and has only
+    /// the host's hero so far. `heroes` are all there were in the old one.
+    pub fn go_on(
+        &mut self,
+        heroes: Vec<(HeroId, Character)>,
+        realm: &mut Realm<'_>,
+        assets: &mut Assets,
+    ) -> d1_assets::Result<()> {
+        self.scenes.clear();
+        for (id, mut hero) in heroes {
+            if !self.players.iter().any(|p| p.id == id) {
+                continue;
+            }
+            hero.begin_again();
+            // The dead begin their next game barely alive.
+            hero.life = hero.life.max(POINT.min(hero.max_life));
+            realm.enter(assets, (id, hero), (Area::Town, Arrival::Start))?;
+        }
+        let ids: Vec<HeroId> = self.players.iter().map(|p| p.id).collect();
+        for id in ids {
+            let place = self.place_of(realm, id, Arrival::Start).map(Box::new);
+            let player = self.players.iter_mut().find(|p| p.id == id);
+            if let (Some(player), Some(place)) = (player, place) {
+                player.quests = place.quests.clone();
+                player.reviving = false;
+                player.link.send(&ToGuest::NewGame(realm.seed, place));
+            }
+        }
+        Ok(())
     }
 
     /// Runs one tick of the whole game: does what the guests asked for and
@@ -379,7 +410,7 @@ fn tell_of_heroes(player: &mut Player, realm: &Realm<'_>) {
         let hero = &hero.stats;
         if id == player.id {
             let known = player.known.last();
-            if *hero == known.hero && player.held == known.held {
+            if player.held == known.held && at_the_time_of(hero, &known.hero) == known.hero {
                 continue;
             }
             let only_vitals = player.held == known.held

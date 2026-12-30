@@ -350,7 +350,8 @@ In the menus the title music plays, with the menu sounds for moving
   stand frozen; once it is closed or has scrolled by they go on. In the
   original they don't wait. Missiles already flying go on.
 - The talk and friendly-fire buttons are left out or greyed.
-- In a multi player game the names of the others stand over their heads.
+- In a multi player game the names of the others stand over their heads, with a
+  small bar of their life below (FRIENDS' LIFE under GAME; not in the original).
 - Chat: Enter opens a box above the control panel's left end, with the last
   200 lines (arrows, Page Up and Down or the mouse wheel scroll) and a line to
   type in. Enter sends, Esc closes. While it is closed, new lines show there

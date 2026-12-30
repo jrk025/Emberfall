@@ -42,7 +42,7 @@ pub(super) const MIN_FLOOR: usize = 600;
 /// A hole in the ceiling with a rope: the way up to town on level 9.
 const TO_TOWN: Miniset = Miniset {
     search: &[&[8, 8, 0], &[10, 10, 0], &[7, 7, 0]],
-    replace: &[&[125, 125, 0], &[125, 125, 0], &[0, 0, 0]],
+    replace: &[&[156, 155, 0], &[153, 154, 0], &[0, 0, 0]],
 };
 
 /// True half the time.

@@ -9,9 +9,14 @@ use crate::level::GridPos;
 use crate::monster::{Monster, MonsterId, distance};
 use crate::object::What;
 use crate::path::{Terrain, can_step, step};
+use crate::quest_level::QuestLevel;
 
 /// Things closer than this many squares (or exactly so) are at hand.
 const REACH: i32 = 2;
+
+/// No staircase's picture reaches further than this from the square that
+/// leads away.
+const STAIRS_REACH: i32 = 6;
 
 /// Something the hero can act on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +34,53 @@ pub enum Target {
 }
 
 impl World {
+    /// The way out a click on `square` is meant for: one right there, or one
+    /// whose picture (stairs, a portal) covers that square.
+    pub fn way_at_click(&self, square: GridPos) -> Option<GridPos> {
+        if self.way_name(square).is_some() {
+            return Some(square);
+        }
+        let (x, y) = square;
+        // Portals and quest levels' entrances stick up over these.
+        let behind = [(1, 0), (0, 1), (1, 1), (2, 1), (1, 2), (2, 2)];
+        let portal = behind.map(|(dx, dy)| (x + dx, y + dy));
+        if let Some(at) = (portal.into_iter())
+            .find(|&at| self.stairs_at(at).is_none() && self.way_name(at).is_some())
+        {
+            return Some(at);
+        }
+        let near = self.stairs.iter().filter(|&&(at, stairs)| {
+            let (pillars, wide) = match self.area {
+                Area::Town => (crate::town::stairs_pillars(stairs), false),
+                Area::Dungeon(depth) => {
+                    let theme = Theme::of_depth(depth);
+                    let wide = matches!(theme, Theme::Caves | Theme::Nest);
+                    (theme.stairs_pillars(stairs), wide && stairs == Stairs::Down)
+                }
+                // The way back from the tomb and from the Chamber of Bone
+                // look like the levels' own stairs.
+                Area::Quest(QuestLevel::SkeletonKing) => {
+                    (Theme::Cathedral.stairs_pillars(Stairs::Up), false)
+                }
+                Area::Quest(QuestLevel::ChamberOfBone) => {
+                    (Theme::Catacombs.stairs_pillars(Stairs::Down), false)
+                }
+                Area::Quest(QuestLevel::PoisonedWater) => {
+                    (Theme::Caves.stairs_pillars(Stairs::Down), false)
+                }
+                _ => (&[][..], false),
+            };
+            // (These go down so low that the squares before them count.)
+            let shows = (0..=if wide { 2 } else { 0 }).any(|dx| {
+                let pillar = self.map.level.pillar((x + dx, y));
+                pillar.is_some_and(|p| pillars.iter().any(|&(a, z)| (a..=z).contains(&p)))
+            });
+            shows && distance(square, at) <= STAIRS_REACH
+        });
+        near.min_by_key(|(at, _)| distance(square, *at))
+            .map(|&(at, _)| at)
+    }
+
     /// Walks on the way a stick is pushed: `right` and `up` on screen, any
     /// length. Takes the free step that fits best, up to 45° to either
     /// side, so the hero slides along walls. To be called every tick while

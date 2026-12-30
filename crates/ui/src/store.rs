@@ -145,6 +145,8 @@ pub enum StoreEvent {
     EnterPit(Difficulty),
     /// A lucky box was opened.
     BoxOpened,
+    /// Cain paid this much gold for a bounty.
+    Paid(u32),
     /// The hero rests at Ogden's: close the menu, the night goes by.
     Rested,
 }
@@ -944,6 +946,7 @@ impl Store {
                     town.hero.inventory = after;
                     town.hero.bounty = None;
                     town.hero.bounties_done += 1;
+                    return StoreEvent::Paid(bounty.gold);
                 }
             }
             Choice::Gossip => {
@@ -1180,6 +1183,7 @@ fn pit_page(page: &mut Page) {
 fn bounty_page(page: &mut Page, hero: &Character) {
     page.wide = true;
     page.text(2, format!("BOUNTY {}", hero.bounties_done + 1));
+    page.text(4, format!("YOUR GOLD: {}", hero.inventory.gold()));
     page.dividers.push(5);
     match &hero.bounty {
         None => {
@@ -1524,7 +1528,8 @@ mod tests {
             visit.hero.kills.add(&bounty.kind);
         }
         let claim = row_of(&store, &mut visit, Choice::ClaimBounty).unwrap();
-        store.choose(claim, &mut visit.town());
+        let paid = store.choose(claim, &mut visit.town());
+        assert_eq!(paid, StoreEvent::Paid(bounty.gold));
         assert_eq!(visit.hero.inventory.gold(), bounty.gold as i32);
         assert_eq!(
             (visit.hero.bounty.is_none(), visit.hero.bounties_done),

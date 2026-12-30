@@ -13,8 +13,10 @@ use d1_core::difficulty::Difficulty;
 use d1_core::dungeon::Stairs;
 use d1_core::item::Item;
 use d1_core::level::GridPos;
+use d1_core::object::{QuestThing, What};
 use d1_core::path::{Terrain, find_path};
-use d1_core::quest::{QuestId, Status};
+use d1_core::quest::{QuestId, Quests, Status};
+use d1_core::quest_level::QuestLevel;
 use d1_core::spell::{CastError, Source, Spell};
 use d1_core::talk::Talk;
 use d1_core::world::{Area, Arrival, HeroId, Order, Realm, World, WorldEvent, town_portal};
@@ -58,6 +60,7 @@ struct Game {
     host: Host,
     world: World,
     elsewhere: HashMap<Area, World>,
+    seed: u64,
     friends: Vec<Friend>,
     news: Vec<News>,
     /// What happened to the host's hero.
@@ -78,6 +81,7 @@ fn game() -> Option<Game> {
         host: Host::open(0).unwrap(),
         world,
         elsewhere: HashMap::new(),
+        seed: SEED,
         friends: Vec::new(),
         news: Vec::new(),
         events: Vec::new(),
@@ -111,7 +115,7 @@ impl Game {
         let mut realm = Realm {
             here: &mut self.world,
             elsewhere: &mut self.elsewhere,
-            seed: SEED,
+            seed: self.seed,
         };
         let done = self.host.tick(&mut realm, &mut self.assets);
         self.news.extend(done.news);
@@ -130,7 +134,7 @@ impl Game {
         let realm = Realm {
             here: &mut self.world,
             elsewhere: &mut self.elsewhere,
-            seed: SEED,
+            seed: self.seed,
         };
         (realm, &mut self.assets)
     }
@@ -276,13 +280,23 @@ impl Game {
         all
     }
 
+    /// The guest in `there` is the same `here`, but for the time: a guest is
+    /// a few ticks behind.
+    fn same(there: &World, here: &World) -> bool {
+        let mut hero = there.player.stats.clone();
+        let known = &here.hero(there.hero_id()).unwrap().stats;
+        hero.record.played_ticks = known.record.played_ticks;
+        hero.rested_ticks = known.rested_ticks;
+        hero == *known
+    }
+
     /// Everybody sees the same.
     fn agrees(&self) -> bool {
         let here = Game::places(&self.world);
         self.friends.iter().all(|f| {
             Game::places(&f.world) == here
                 && f.world.items.len() == self.world.items.len()
-                && f.world.player.stats == self.world.hero(f.world.hero_id()).unwrap().stats
+                && Game::same(&f.world, &self.world)
                 && !f.world.has_orders()
         }) && !self.world.has_orders()
     }
@@ -526,6 +540,43 @@ fn friends_fight_in_the_dungeon() {
     game.until("everybody is in town", Game::agrees);
     game.send(1, below);
     assert!(game.friends[0].world.vision.is_explored(been));
+}
+
+#[test]
+fn a_guest_far_from_the_host_uses_their_things() {
+    let Some(mut game) = game() else { return };
+    let mut hero = strong("Gotrek");
+    hero.life = hero.max_life / 2;
+    let joining = game.knock(hero);
+    game.answer(joining).unwrap();
+    game.until("everybody is there", Game::agrees);
+    game.send(1, Area::Dungeon(1));
+    for _ in 0..5 {
+        game.tick();
+    }
+    // They drink a potion and take their shield off.
+    let friend = &mut game.friends[0];
+    let hero = &mut friend.world.player.stats;
+    let before = hero.life;
+    assert!(hero.inventory.take_from_belt(0).is_some());
+    hero.life += 10 * POINT;
+    let shield = d1_core::inventory::BodySlot::RightHand;
+    friend.held = hero.inventory.take_from_body(shield);
+    hero.update_gear();
+    assert!(friend.held.is_some());
+    for _ in 0..20 {
+        game.tick();
+    }
+    let there = &game.around(1).hero(1).unwrap().stats;
+    for hero in [there, &game.friends[0].world.player.stats] {
+        assert!(hero.inventory.belt(0).is_none(), "the potion is gone");
+        assert!(hero.life >= before + 10 * POINT);
+        assert!(hero.inventory.body(shield).is_none());
+    }
+    assert!(game.friends[0].held.is_some(), "still in the hand");
+    // Their time goes on for both of them alike.
+    assert!(there.record.played_ticks > 20);
+    game.compare();
 }
 
 #[test]
@@ -775,4 +826,223 @@ fn everybody_hears_what_is_said() {
     game.friends.pop();
     let left = News::Left("Jazreth".into());
     game.until("it is told", |g| g.friends[0].news.contains(&left));
+}
+
+#[test]
+fn after_diablo_everybody_goes_on_in_a_harder_game() {
+    let Some(mut game) = game() else { return };
+    game.join(Class::Rogue, "Moreina").unwrap();
+    // The host kills Diablo while the guest is in town.
+    let (mut realm, assets) = game.realm();
+    let bottom = (Area::Dungeon(16), Arrival::Stairs(Stairs::Down));
+    realm.travel(assets, 0, bottom.0, bottom.1).unwrap();
+    game.world.kill_monsters();
+    assert!(!game.world.hero_can_act(), "Diablo is dead");
+    let won = |events: &[WorldEvent]| events.contains(&WorldEvent::Victory);
+    game.until("both have won", |g| {
+        won(&g.events) && won(&g.friends[0].events)
+    });
+    let beaten = |hero: &Character| hero.beaten == Some(Difficulty::Normal);
+    game.until("both know it", |g| {
+        beaten(&g.world.player.stats) && beaten(&g.friends[0].world.player.stats)
+    });
+
+    // The guest has gold, and is dead when the host goes on.
+    game.around_mut(1, |world| {
+        world.player.stats.inventory.add_gold(77);
+        world.player.stats.life = 0;
+        world.player.die();
+    });
+    game.until("the guest is dead", |g| g.friends[0].world.player.is_down());
+    let (realm, _) = game.realm();
+    let heroes: Vec<_> = realm
+        .heroes()
+        .map(|(id, h)| (id, h.stats.clone()))
+        .collect();
+    let gold = heroes.iter().find(|h| h.0 == 1).unwrap().1.inventory.gold();
+    game.seed = SEED + 1;
+    let quests = Quests::new(game.seed).on(Difficulty::Nightmare);
+    let start = (Area::Town, Arrival::Start);
+    let mut world =
+        World::load_with(&mut game.assets, start.0, start.1, game.seed, &quests).unwrap();
+    world.player.stats = game.world.player.stats.clone();
+    world.play_with_several();
+    game.world = world;
+    game.elsewhere.clear();
+    let mut realm = Realm {
+        here: &mut game.world,
+        elsewhere: &mut game.elsewhere,
+        seed: game.seed,
+    };
+    game.host
+        .go_on(heroes, &mut realm, &mut game.assets)
+        .unwrap();
+    game.until("both are in the new town", |g| {
+        g.friends[0].guest.seed() == SEED + 1 && g.agrees()
+    });
+    let friend = &game.friends[0].world;
+    assert_eq!(friend.quests.difficulty, Difficulty::Nightmare);
+    assert!(!friend.player.is_down() && friend.player.stats.life > 0);
+    assert_eq!(friend.player.stats.inventory.gold(), gold);
+    assert!(beaten(&friend.player.stats));
+
+    // The levels are the new game's, the same for both.
+    game.send(1, Area::Dungeon(1));
+    game.compare();
+}
+
+#[test]
+fn the_bone_tome_teaches_everybody() {
+    let Some(mut game) = game() else { return };
+    game.join(Class::Rogue, "Moreina").unwrap();
+    // The host reads it while the guest is in town.
+    let (mut realm, assets) = game.realm();
+    let chamber = Area::Quest(QuestLevel::ChamberOfBone);
+    realm
+        .travel(assets, 0, chamber, Arrival::Stairs(Stairs::Down))
+        .unwrap();
+    let is_tome = |what: &What| matches!(what, What::Quest(QuestThing::BoneTome));
+    let tome = (game.world.objects.iter())
+        .position(|o| is_tome(&o.what))
+        .expect("the tome");
+    game.world.clear_monsters();
+    let (x, y) = game.world.objects[tome].square;
+    game.world.player.jump_to((x + 1, y + 1));
+    game.world.obey(Order::Operate(tome));
+    let guardian = |hero: &Character| hero.spell_levels[Spell::Guardian.index()];
+    game.until("both have learnt it", |g| {
+        guardian(&g.world.player.stats) == 1 && guardian(&g.friends[0].world.player.stats) == 1
+    });
+    let told = |e: &WorldEvent| matches!(e, WorldEvent::Message(_));
+    game.until("both are told", |g| {
+        g.events.iter().any(told) && g.friends[0].events.iter().any(told)
+    });
+    for _ in 0..20 {
+        game.tick();
+    }
+    assert_eq!(
+        guardian(&game.friends[0].world.player.stats),
+        1,
+        "only once"
+    );
+}
+
+/// Hero `id` takes the way between town and level 9.
+fn take_way(game: &mut Game, id: HeroId, area: Area) {
+    let began = Instant::now();
+    while game.friends[usize::from(id) - 1].world.area != area {
+        assert!(began.elapsed() < Duration::from_secs(10), "to {area:?}");
+        if game.around(id).area != area {
+            game.around_mut(id, |w| {
+                w.clear_monsters();
+                if w.has_orders() {
+                    return;
+                }
+                let way = w.stairs.iter().find(|s| s.1 == Stairs::Town(9));
+                let (x, y) = way.expect("the way").0;
+                let near = [(x, y + 1), (x + 1, y), (x - 1, y), (x, y - 1)];
+                let mut near = near.into_iter().filter(|&p| w.map.walkable(p));
+                let near = near.next().expect("floor beside it");
+                w.player.jump_to(near);
+                w.obey(Order::WalkTo((x, y)));
+            });
+        }
+        game.tick();
+    }
+}
+
+/// Hero `id` picks up quest item `name` where they are.
+fn pick_up(game: &mut Game, id: HeroId, name: &str) {
+    let base = d1_core::item_data::base(name);
+    let lies = |w: &World| {
+        w.items
+            .iter()
+            .find(|i| i.item.base == base)
+            .map(|i| i.square)
+    };
+    game.until(name, |g| lies(g.around(id)).is_some());
+    let at = lies(game.around(id)).unwrap();
+    game.around_mut(id, |w| {
+        w.clear_monsters();
+        w.player.jump_to(at);
+        w.obey(Order::PickUp(at));
+    });
+    let has = |g: &Game| {
+        let bag = &g.around(id).hero(id).unwrap().stats.inventory;
+        bag.grid().iter().any(|i| i.item.base == base)
+            || (0..8).any(|i| bag.belt(i).is_some_and(|i| i.base == base))
+    };
+    game.until(name, has);
+}
+
+/// Hero `id` talks to `name` in town, who answers with `line`.
+fn ask(game: &mut Game, id: HeroId, name: &str, line: &'static str) {
+    let mut towners = game.around(id).towners.iter();
+    let who = towners.position(|t| t.data.name.starts_with(name)).unwrap();
+    let at = game.around(id).towners[who].data.square;
+    game.around_mut(id, |w| w.player.jump_to((at.0 + 1, at.1 + 1)));
+    let friend = &mut game.friends[usize::from(id) - 1];
+    friend.talks.clear();
+    friend.order(Order::TalkTo(who));
+    game.until(line, |g| !g.friends[usize::from(id) - 1].talks.is_empty());
+    let said = &game.friends[usize::from(id) - 1].talks;
+    assert_eq!(said[0].1, Talk::Says(line));
+}
+
+#[test]
+fn friends_bring_the_black_mushroom_together() {
+    let Some(mut game) = game() else { return };
+    game.world.quests = Quests::every();
+    game.world.quests.open_way(9);
+    game.world.arrived();
+    game.join(Class::Warrior, "Finder").unwrap();
+    game.join(Class::Rogue, "Keeper").unwrap();
+    let step = |g: &Game| g.world.quests.get(QuestId::BlackMushroom).step;
+    let level = Area::Dungeon(9);
+    take_way(&mut game, 1, level);
+    pick_up(&mut game, 1, "fungal_tome");
+    take_way(&mut game, 2, level);
+    // The one who stays (out of the way) opens the patch.
+    let patch = |o: &d1_core::object::Object| {
+        matches!(o.what, What::Quest(QuestThing::Holder("black_mushroom")))
+    };
+    let patch = game
+        .around(2)
+        .objects
+        .iter()
+        .position(patch)
+        .expect("the patch");
+    let (x, y) = game.around(2).objects[patch].square;
+    game.around_mut(2, |w| {
+        w.clear_monsters();
+        w.player.jump_to((x + 1, y + 1));
+    });
+    take_way(&mut game, 1, Area::Town);
+    ask(&mut game, 1, "Adria", "mush8");
+    ask(&mut game, 1, "Adria", "mush9");
+    for _ in 0..30 {
+        game.tick();
+    }
+    game.friends[1].order(Order::Operate(patch));
+    pick_up(&mut game, 2, "black_mushroom");
+    assert_eq!(step(&game), 4);
+    take_way(&mut game, 2, Area::Town);
+    ask(&mut game, 2, "Adria", "mush10");
+    // The first one fights on level 1, and a monster has the brain.
+    game.send(1, Area::Dungeon(1));
+    game.around_mut(1, |w| {
+        assert!(w.kill_monsters() > 0);
+    });
+    pick_up(&mut game, 1, "brain");
+    game.send(1, Area::Town);
+    ask(&mut game, 1, "Adria", "mush11");
+    ask(&mut game, 1, "Pepin", "poison3"); // (another quest comes first)
+    ask(&mut game, 1, "Pepin", "mush4");
+    pick_up(&mut game, 1, "spectral_elixir");
+    ask(&mut game, 1, "Adria", "mush12");
+    game.until("all know", |g| {
+        g.friends
+            .iter()
+            .all(|f| f.world.quests.status(QuestId::BlackMushroom) == Status::Done)
+    });
 }

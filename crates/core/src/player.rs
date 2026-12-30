@@ -94,6 +94,8 @@ pub struct Moves {
     pub activity: Activity,
     /// They still have something to do (see `World::has_orders`).
     pub busy: bool,
+    /// How much of their life is left, in percent (never 0 while they live).
+    pub life: u8,
     /// Ticks left of Infravision.
     #[serde(default, skip_serializing_if = "crate::save::is_default")]
     pub infravision: u32,
@@ -169,6 +171,8 @@ pub struct Player {
     current: Vec2,
     /// How many of a step's parts each tick makes.
     pub(crate) pace: u32,
+    /// How much of their life is left, as their game last told it.
+    told_life: Option<u8>,
     /// Stats, life and experience.
     pub stats: Character,
 }
@@ -190,6 +194,7 @@ impl Player {
             previous: at,
             current: at,
             pace: WALK_PACE,
+            told_life: None,
             stats: Character::warrior(),
         }
     }
@@ -277,14 +282,26 @@ impl Player {
             facing: self.facing,
             activity: self.activity,
             busy: self.is_busy(),
+            life: self.life_left(),
             infravision: 0,
             searching: 0,
         }
     }
 
+    /// How much of their life is left, in percent. (Of a friend's life only
+    /// this is known where another computer runs the game.)
+    pub fn life_left(&self) -> u8 {
+        self.told_life.unwrap_or_else(|| {
+            let (life, most) = (self.stats.life.max(0), self.stats.max_life.max(1));
+            let percent = (i64::from(life) * 100 / i64::from(most)).min(100) as u8;
+            percent.max((life > 0).into())
+        })
+    }
+
     /// Does what `moves` says instead of [`Player::tick`]: this player's
     /// game runs on another computer.
     pub fn follow(&mut self, moves: &Moves) {
+        self.told_life = Some(moves.life);
         self.square = moves.square;
         self.facing = moves.facing;
         if let Activity::Walking {
@@ -449,14 +466,16 @@ impl Player {
                         None => PlayerEvent::Swing(step(self.square, self.facing)),
                     });
                 }
-                freed = *tick >= attack_frames;
+                // The next blow or shot doesn't wait for the rest of this one.
+                freed = *tick >= attack_frames || *tick >= hit_frame && self.strike.is_some();
             }
             Activity::Casting { tick, target, .. } => {
                 *tick += 1;
                 if *tick == class.frames.cast.1 - 1 {
                     event = Some(PlayerEvent::Cast(*target));
                 }
-                freed = *tick >= class.frames.cast.0;
+                let (frames, goes_off) = class.frames.cast;
+                freed = *tick >= frames || *tick >= goes_off && self.cast.is_some();
             }
             Activity::Blocking { tick } => {
                 *tick += 1;
@@ -851,6 +870,41 @@ mod tests {
         }
         assert!(matches!(p.activity(), Activity::Attacking { tick: 0 }));
         assert_eq!(p.square(), (4, 5), "the walk was dropped after the step");
+    }
+
+    #[test]
+    fn the_next_blow_or_spell_begins_once_this_one_has_landed() {
+        let mut p = Player::new((4, 4));
+        let mut blows = Vec::new();
+        for t in 1..=30 {
+            p.strike(Direction::South); // the button is held
+            if let Some(PlayerEvent::Swing(_)) = p.tick(&Field) {
+                blows.push(t);
+            }
+        }
+        assert_eq!(blows, [9, 18, 27], "every nine ticks, not every sixteen");
+        // Walking away waits for the end of the swing.
+        let mut p = Player::new((4, 4));
+        p.strike(Direction::South);
+        p.tick(&Field);
+        p.go_to((4, 8), false);
+        for _ in 0..15 {
+            p.tick(&Field);
+            assert!(matches!(p.activity(), Activity::Attacking { .. }));
+        }
+        p.tick(&Field);
+        assert!(matches!(p.activity(), Activity::Walking { .. }));
+        // Spells do the same.
+        let mut p = Player::new((4, 4));
+        let mut spells = Vec::new();
+        for t in 1..=60 {
+            p.cast_toward((4, 8), School::Fire);
+            if let Some(PlayerEvent::Cast(_)) = p.tick(&Field) {
+                spells.push(t);
+            }
+        }
+        let goes_off = p.stats.class.frames.cast.1;
+        assert_eq!(spells[1] - spells[0], goes_off);
     }
 
     #[test]

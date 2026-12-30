@@ -7,8 +7,9 @@
 
 use d1_core::automap::Automap;
 use d1_core::dungeon::{DUN_SIZE, Theme, tile_to_pillar};
-use d1_core::level::grid_position;
+use d1_core::level::{grid_position, pillar_center};
 use d1_core::math::Vec2;
+use d1_core::monster::distance;
 use d1_core::player::Player;
 use d1_core::world::World;
 use d1_formats::{MapFlags, MapShape, MapTile};
@@ -27,6 +28,9 @@ const DIM: [u8; 4] = [168, 128, 56, 255];
 const BRIGHT: [u8; 4] = [252, 224, 96, 255];
 const PLAYER: [u8; 4] = [240, 136, 48, 255];
 const FRIEND: [u8; 4] = [120, 160, 240, 255];
+const ITEM: [u8; 4] = [120, 200, 255, 255];
+/// How many squares away Search finds items.
+const SEARCH_REACH: i32 = 8;
 /// Line width in UI units.
 const LINE: f32 = 1.0;
 
@@ -273,6 +277,9 @@ pub fn build(batch: &mut SpriteBatch, world: &World, alpha: f32, area: ScreenRec
         half: Vec2::new(32.0 * scale, 16.0 * scale),
     };
     draw_tiles(batch, automap, &projection, dungeon.theme, area);
+    if world.searching > 0 {
+        mark_items(batch, world, &projection, area);
+    }
     // Friends, as long as the map has room for them.
     for (_, hero) in world.heroes().skip(1) {
         let at = projection.at(tile_place(hero.interpolated_position(alpha)));
@@ -287,6 +294,28 @@ pub fn build(batch: &mut SpriteBatch, world: &World, alpha: f32, area: ScreenRec
     }
     let middle = [projection.center.x, projection.center.y];
     draw_hero(batch, &world.player, (middle, PLAYER), &projection);
+}
+
+/// Search: a small diamond where each item near the hero lies.
+fn mark_items(batch: &mut SpriteBatch, world: &World, projection: &Projection, area: ScreenRect) {
+    let here = world.player.square();
+    let mut painter = Painter {
+        batch,
+        projection,
+        catacombs: false,
+    };
+    for floor in &world.items {
+        let place = tile_place(pillar_center(floor.square));
+        let [x, y] = projection.at(place);
+        let (wide, high) = (projection.half.x / 2.0, projection.half.y / 2.0);
+        let inside = x - wide >= area.x
+            && x + wide <= area.x + area.width
+            && y - high >= area.y
+            && y + high <= area.y + area.height;
+        if inside && distance(here, floor.square) <= SEARCH_REACH {
+            painter.diamond(place, ITEM);
+        }
+    }
 }
 
 /// Draws every explored tile that fits wholly inside `area`.

@@ -491,6 +491,8 @@ pub struct PlaySettings {
     pub animations: bool,
     /// Bars show how much life the monsters have left.
     pub monster_life: bool,
+    /// Bars show how much life the other heroes have left.
+    pub friend_life: bool,
     /// The experience of a kill floats up from the monster.
     pub exp_text: bool,
     /// Items in the inventory and the shops are compared with what is worn.
@@ -536,6 +538,7 @@ impl Default for PlaySettings {
             echo: true,
             animations: true,
             monster_life: true,
+            friend_life: true,
             exp_text: true,
             compare_items: true,
             move_windows: false,
